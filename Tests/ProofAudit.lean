@@ -3,7 +3,7 @@ import Lean
 
 open Lean Elab Command
 
-/-- Reject any nonstandard axiom transitively used by a public rendering theorem. -/
+/- Reject any nonstandard axiom transitively used by a public rendering theorem. -/
 run_cmd do
   let allowed : List Name := [``propext, ``Classical.choice, ``Quot.sound]
   let theorems : List Name := [
