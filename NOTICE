@@ -1,0 +1,23 @@
+cowsay-lean
+
+A new Lean 4 implementation of the cowsay command-line application.
+Distributed under the GNU General Public License, version 3.
+See LICENSE for the complete license.
+
+The original cowsay program was written by Tony Monroe.
+Original distribution copyright: (c) 1999-2000 Tony Monroe.
+Source: https://github.com/tnalpgge/rank-amateur-cowsay
+
+The 47 art templates in Cowsay/Templates.lean are adapted from that
+distribution. Their original per-template attribution comments are retained
+next to the embedded Lean string data. The original distribution's GPL
+version 3 license is included unmodified.
+
+The runtime logic is rewritten in Lean. No original Perl program is included
+or executed by the application. This is not an official upstream release.
+
+Lean compiler and runtime:
+https://github.com/leanprover/lean4
+Lean is distributed under Apache License 2.0. The native executables include
+Lean's runtime and supporting compiler-distribution libraries; their license
+notices are supplied in third-party/ in the binary distribution.

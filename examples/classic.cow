@@ -1,0 +1,6 @@
+# A declarative classic cowfile; parsed by Lean, never executed.
+$the_cow = <<EOC;
+  $thoughts
+ ($eyes)
+ /$tongue\\
+EOC
