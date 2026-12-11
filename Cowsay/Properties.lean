@@ -80,9 +80,9 @@ private theorem paragraphScan_payload (chars : List Char) (skipping : Bool)
         have hc : c = '\n' := by simpa using (Bool.and_eq_true_iff.mp h).1
         subst c
         rw [ih]
-        simp [significant_cons, List.reverse_cons, List.append_assoc]
+        simp [List.reverse_cons, List.append_assoc]
       · rw [ih]
-        simp [significant_cons, List.reverse_cons, List.append_assoc]
+        simp [List.reverse_cons, List.append_assoc]
 
 private theorem payload_reverse_dropWhile (rows : List (List Char)) :
     payload ((rows.dropWhile List.isEmpty).reverse) = payload rows.reverse := by
@@ -214,7 +214,7 @@ private theorem wrapAux_correct (capacity : Nat) (positive : 0 < capacity)
           | none =>
             simp only [hp]
             have hr : (chars.take capacity).length ≤ capacity := by
-            simp only [List.length_take]; omega
+              simp only [List.length_take]; omega
             have hrec := ih (chars.drop capacity) (by
               have hn : 0 < chars.length := by cases chars <;> simp_all
               simp only [List.length_drop]; omega)
