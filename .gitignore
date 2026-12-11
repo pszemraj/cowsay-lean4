@@ -1,0 +1,7 @@
+.lake/
+bin/
+*.olean
+*.ilean
+*.olean.server
+*.olean.private
+*.trace
