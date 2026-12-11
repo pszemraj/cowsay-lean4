@@ -1,73 +1,107 @@
 import Cowsay.Types
+import Init.Data.List.Find
+import Init.Data.List.Nat.TakeDrop
+import Lean.Elab.Tactic.Omega
 
 /-!
-Text preparation for cowsay, implemented entirely in Lean.
+The wrapped-input path uses lists of Unicode scalar values throughout. Only
+ASCII whitespace is normalized. Its row list is assembled directly, avoiding
+the former intermediate join/split round trip.
 
-The classic program sets Perl Text::Wrap's `columns` to `-W`, which leaves
-`W - 1` printable characters per wrapped line. Its `fill` operation preserves
-one leading/trailing whitespace character and treats a newline followed by
-whitespace as a paragraph boundary. We reproduce these details for ASCII.
-Unicode strings are counted by Unicode scalar values, not terminal cells.
+The classic Perl Text::Wrap convention leaves W - 1 characters per line,
+except that a final space at the boundary can be retained. A positive
+capacity and a proof-carrying recursion budget exclude nonprogressing calls.
 -/
 namespace Cowsay
 
-private def asciiSpace (c : Char) : Bool :=
+namespace Wrap
+
+/-- The exact whitespace class used by the original ASCII wrapping path. -/
+def asciiSpace (c : Char) : Bool :=
   c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\x0b' || c == '\x0c'
 
-private def normalizeSpaces (s : String) : String := Id.run do
-  let mut result := ""
-  let mut previousSpace := false
-  for c in s.toList do
+def normalizeAux : List Char → Bool → List Char → List Char
+  | [], _, acc => acc.reverse
+  | c :: rest, previous, acc =>
     if asciiSpace c then
-      if !previousSpace then result := result.push ' '
-      previousSpace := true
+      normalizeAux rest true (if previous then acc else ' ' :: acc)
     else
-      result := result.push c
-      previousSpace := false
-  return result
+      normalizeAux rest false (c :: acc)
 
-private def paragraphsAux : Nat → List Char → String → List String → List String
-  | 0, _, current, result => (current :: result).reverse
-  | _ + 1, [], current, result => (current :: result).reverse
-  | fuel + 1, '\n' :: next :: rest, current, result =>
-    if asciiSpace next then
-      paragraphsAux fuel (rest.dropWhile asciiSpace) "" (current :: result)
+def startsWhitespace : List Char → Bool
+  | [] => false
+  | c :: _ => asciiSpace c
+
+/-- Split paragraphs at LF followed by whitespace; skip the whitespace run
+after such a boundary. Both accumulators are stored in reverse order. -/
+def paragraphScan : List Char → Bool → List Char → List (List Char) → List (List Char)
+  | [], _, current, acc => (current.reverse :: acc).reverse
+  | c :: rest, skipping, current, acc =>
+    if skipping && asciiSpace c then
+      paragraphScan rest true current acc
+    else if c == '\n' && startsWhitespace rest then
+      paragraphScan rest true [] (current.reverse :: acc)
     else
-      paragraphsAux fuel (next :: rest) (current.push '\n') result
-  | fuel + 1, c :: rest, current, result =>
-    paragraphsAux fuel rest (current.push c) result
+      paragraphScan rest false (c :: current) acc
 
-private def dropTrailingEmpty (lines : List String) : List String :=
-  (lines.reverse.dropWhile (· == "")).reverse
+def dropTrailingEmpty (rows : List (List Char)) : List (List Char) :=
+  (rows.reverse.dropWhile List.isEmpty).reverse
 
-private def paragraphs (s : String) : List String :=
-  dropTrailingEmpty (paragraphsAux (s.length + 1) s.toList "" [])
+/-- Search the bounded lookahead from the right, then translate the index
+back into the original prefix. -/
+def lastSpace (chars : List Char) : Option Nat :=
+  (chars.reverse.findIdx? (· == ' ')).map (fun i => chars.length - 1 - i)
 
-private def lastSpace (chars : List Char) : Option Nat :=
-  (chars.foldl (fun (state : Nat × Option Nat) c =>
-    (state.1 + 1, if c == ' ' then some state.1 else state.2)) (0, none)).2
-
-private def wrapAux : Nat → Nat → List Char → List String → List String
-  | 0, _, chars, result => (String.ofList chars :: result).reverse
-  | _ + 1, _, [], result => result.reverse
-  | _ + 1, _, [' '], result => result.reverse
-  | fuel + 1, capacity, chars, result =>
-    let head := chars.take capacity
-    let tail := chars.drop capacity
-    if tail.isEmpty then (String.ofList head :: result).reverse
+/-- Every recursive call removes at least one scalar. The fuel invariant
+rules out the zero-fuel branch; there is no unwrapped-remainder fallback. -/
+def wrapAux (capacity : Nat) (positive : 0 < capacity) :
+    (fuel : Nat) → (chars : List Char) → chars.length < fuel →
+    List (List Char) → List (List Char)
+  | 0, _, enough, _ => False.elim (Nat.not_lt_zero _ enough)
+  | fuel + 1, chars, enough, acc =>
+    if nonempty : chars = [] then acc.reverse
+    else if chars = [' '] then acc.reverse
+    else if chars.drop capacity = [] then
+      (chars.take capacity :: acc).reverse
     else
       match lastSpace (chars.take (capacity + 1)) with
       | some position =>
-        let line := String.ofList (chars.take position)
+        let line := chars.take position
         let remaining := chars.drop (position + 1)
-        if remaining.isEmpty then (line.push ' ' :: result).reverse
-        else wrapAux fuel capacity remaining (line :: result)
-      | none => wrapAux fuel capacity tail (String.ofList head :: result)
+        if remaining = [] then ((line ++ [' ']) :: acc).reverse
+        else
+          wrapAux capacity positive fuel remaining (by
+            have hn : 0 < chars.length := by
+              cases chars <;> simp_all
+            simp only [remaining, List.length_drop]
+            omega) (line :: acc)
+      | none =>
+        wrapAux capacity positive fuel (chars.drop capacity) (by
+          have hn : 0 < chars.length := by
+            cases chars <;> simp_all
+          simp only [List.length_drop]
+          omega) (chars.take capacity :: acc)
 
-private def wrapParagraph (width : Nat) (s : String) : String :=
-  let normalized := normalizeSpaces s
-  String.intercalate "\n" (wrapAux (normalized.length + 1) (max 1 (width - 1))
-    normalized.toList [])
+def wrapParagraph (width : Nat) (chars : List Char) : List (List Char) :=
+  let normalized := normalizeAux chars false []
+  let capacity := max 1 (width - 1)
+  wrapAux capacity (by dsimp [capacity]; omega)
+    (normalized.length + 1) normalized (Nat.lt_succ_self _) []
+
+/-- The old splitOn operation always gave an empty paragraph one empty row. -/
+def ensureRows (rows : List (List Char)) : List (List Char) :=
+  if rows = [] then [[]] else rows
+
+def joinParagraphs : List (List (List Char)) → List (List Char)
+  | [] => []
+  | first :: rest => first ++ rest.flatMap (fun rows => [] :: rows)
+
+def prepareWrappedRows (width : Nat) (chars : List Char) : List (List Char) :=
+  let paragraphs := dropTrailingEmpty (paragraphScan chars false [] [])
+  let rows := paragraphs.map (fun p => ensureRows (wrapParagraph width p))
+  ensureRows (dropTrailingEmpty (joinParagraphs rows))
+
+end Wrap
 
 /-- Expand horizontal tabs to the next multiple of eight characters. -/
 def expandTabs (s : String) : String := Id.run do
@@ -85,17 +119,13 @@ def expandTabs (s : String) : String := Id.run do
 
 /--
 Prepare the message for a bubble. For stdin, callers remove exactly one final
-LF before calling this function, as the original's line-by-line `chomp` does.
+LF before calling this function, as the original's line-by-line chomp does.
 Empty messages intentionally produce one empty line and a well-formed bubble.
 -/
 def prepareLines (config : Config) (message : String) : List String :=
   if config.noWrap then
     (message.splitOn "\n").map expandTabs
   else
-    let filled := String.intercalate "\n\n" ((paragraphs message).map
-      (wrapParagraph config.width))
-    match dropTrailingEmpty (filled.splitOn "\n") with
-    | [] => [""]
-    | lines => lines
+    (Wrap.prepareWrappedRows config.width message.toList).map String.ofList
 
 end Cowsay

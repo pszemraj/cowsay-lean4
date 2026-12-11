@@ -1,191 +1,354 @@
-import Cowsay.Runtime
-import Init.Data.List.TakeDrop
-import Lean.Elab.Tactic.Omega
+import Cowsay.Wrap
+import Init.Data.List.Sublist
 import Init.Data.String.Length
+import Lean.Elab.Tactic.Omega
 
 /-!
-Kernel-checked invariants of the functions used by the actual renderer.
-Lengths count Unicode scalar values, as the executable does. They are not
-claims about terminal display-cell widths or the complete CLI's behavior.
+Correctness of the real wrapped-input pipeline. Elementary list identities
+are private proof infrastructure, not advertised verification targets.
 -/
 set_option warningAsError true
 
 namespace Cowsay
 
-@[simp] theorem repeatChar_length (c : Char) (n : Nat) :
-    (repeatChar c n).length = n := by
-  simp [repeatChar, String.length_ofList]
+open Wrap
 
-@[simp] theorem padRight_length (width : Nat) (line : String) :
-    (padRight width line).length = max width line.length := by
-  simp only [padRight, String.length_append, repeatChar_length]
-  omega
+private def significant (chars : List Char) : List Char :=
+  chars.filter fun c => !asciiSpace c
 
-theorem padRight_length_of_le (width : Nat) (line : String)
-    (h : line.length ≤ width) : (padRight width line).length = width := by
-  rw [padRight_length, Nat.max_eq_left h]
+private def payload (rows : List (List Char)) : List Char :=
+  (rows.map significant).flatten
 
-private theorem initial_le_foldMax (lines : List String) (initial : Nat) :
-    initial ≤ lines.foldl (fun maximum line => max maximum line.length) initial := by
-  induction lines generalizing initial with
-  | nil => simp
-  | cons line rest ih =>
-    simp only [List.foldl_cons]
-    exact Nat.le_trans (Nat.le_max_left initial line.length) (ih _)
+@[simp] private theorem significant_nil : significant [] = [] := rfl
+@[simp] private theorem significant_space : significant [' '] = [] := by decide
+@[simp] private theorem significant_lf : significant ['\n'] = [] := by decide
+@[simp] private theorem significant_append (a b : List Char) :
+    significant (a ++ b) = significant a ++ significant b := by
+  simp [significant]
+private theorem significant_cons (c : Char) (cs : List Char) :
+    significant (c :: cs) = significant [c] ++ significant cs := by
+  change significant ([c] ++ cs) = _
+  exact significant_append _ _
+private theorem significant_singleton_of_space (c : Char) (h : asciiSpace c = true) :
+    significant [c] = [] := by
+  simp [significant, List.filter_cons, h]
 
-private theorem member_le_foldMax (lines : List String) (initial : Nat)
-    (line : String) (h : line ∈ lines) :
-    line.length ≤ lines.foldl (fun maximum line => max maximum line.length) initial := by
-  induction lines generalizing initial with
-  | nil => simp at h
-  | cons first rest ih =>
-    simp only [List.foldl_cons]
-    simp only [List.mem_cons] at h
-    cases h with
-    | inl h =>
-      subst first
-      exact Nat.le_trans (Nat.le_max_right initial line.length) (initial_le_foldMax rest _)
-    | inr h => exact ih _ h
+@[simp] private theorem payload_nil : payload [] = [] := rfl
+@[simp] private theorem payload_cons (r : List Char) (rs : List (List Char)) :
+    payload (r :: rs) = significant r ++ payload rs := rfl
+@[simp] private theorem payload_append (a b : List (List Char)) :
+    payload (a ++ b) = payload a ++ payload b := by simp [payload]
 
-/-- Every line fits inside the width selected by the renderer. -/
-theorem length_le_longestLine (lines : List String) (line : String)
-    (h : line ∈ lines) : line.length ≤ longestLine lines :=
-  member_le_foldMax lines 0 line h
+private theorem normalizeAux_payload (chars : List Char) (previous : Bool) (acc : List Char) :
+    significant (normalizeAux chars previous acc) =
+      significant acc.reverse ++ significant chars := by
+  induction chars generalizing previous acc with
+  | nil => simp [normalizeAux]
+  | cons c rest ih =>
+    simp only [normalizeAux]
+    split
+    · rename_i h
+      have hc := significant_singleton_of_space c h
+      cases previous <;>
+        simp [ih, significant_cons, hc, List.reverse_cons, List.append_assoc]
+    · rw [ih]
+      simp [significant_cons, List.reverse_cons, List.append_assoc]
 
-private theorem foldMax_le (lines : List String) (initial bound : Nat)
-    (hi : initial ≤ bound) (hl : ∀ line ∈ lines, line.length ≤ bound) :
-    lines.foldl (fun maximum line => max maximum line.length) initial ≤ bound := by
-  induction lines generalizing initial with
-  | nil => exact hi
-  | cons first rest ih =>
-    simp only [List.foldl_cons]
-    apply ih
-    · exact Nat.max_le_of_le_of_le hi (hl first (by simp))
-    · intro line h
-      exact hl line (by simp [h])
+private theorem paragraphScan_payload (chars : List Char) (skipping : Bool)
+    (current : List Char) (acc : List (List Char)) :
+    payload (paragraphScan chars skipping current acc) =
+      payload acc.reverse ++ significant current.reverse ++ significant chars := by
+  induction chars generalizing skipping current acc with
+  | nil => simp [paragraphScan, List.reverse_cons, List.append_assoc]
+  | cons c rest ih =>
+    simp only [paragraphScan]
+    split
+    · rename_i h
+      have hc := significant_singleton_of_space c (Bool.and_eq_true.mp h).2
+      rw [ih]
+      simp [significant_cons, hc, List.append_assoc]
+    · split
+      · rename_i h
+        have hc : c = '\n' := by simpa using (Bool.and_eq_true.mp h).1
+        subst c
+        rw [ih]
+        simp [significant_cons, List.reverse_cons, List.append_assoc]
+      · rw [ih]
+        simp [significant_cons, List.reverse_cons, List.append_assoc]
 
-/-- The chosen width is the least common bound on all the content lengths. -/
-theorem longestLine_le_iff (lines : List String) (bound : Nat) :
-    longestLine lines ≤ bound ↔ ∀ line ∈ lines, line.length ≤ bound := by
+private theorem payload_reverse_dropWhile (rows : List (List Char)) :
+    payload ((rows.dropWhile List.isEmpty).reverse) = payload rows.reverse := by
+  induction rows with
+  | nil => rfl
+  | cons r rest ih =>
+    by_cases hr : r = []
+    · subst r
+      simp [List.dropWhile_cons, ih, List.reverse_cons]
+    · have he : r.isEmpty = false := List.isEmpty_eq_false_iff.mpr hr
+      simp [List.dropWhile_cons, he]
+
+@[simp] private theorem dropTrailingEmpty_payload (rows : List (List Char)) :
+    payload (dropTrailingEmpty rows) = payload rows := by
+  simp [dropTrailingEmpty, payload_reverse_dropWhile]
+
+private theorem mem_dropTrailingEmpty {rows : List (List Char)} {row : List Char}
+    (h : row ∈ dropTrailingEmpty rows) : row ∈ rows := by
+  have h' : row ∈ rows.reverse.dropWhile List.isEmpty := by
+    simpa [dropTrailingEmpty] using h
+  have hs : rows.reverse.dropWhile List.isEmpty <+ rows.reverse := List.dropWhile_sublist _
+  exact List.mem_reverse.mp (hs.subset h')
+
+private theorem lastSpace_some {chars : List Char} {position : Nat}
+    (h : lastSpace chars = some position) :
+    chars[position]? = some ' ' := by
+  unfold lastSpace at h
+  cases hi : chars.reverse.findIdx? (· == ' ') with
+  | none => simp [hi] at h
+  | some i =>
+    simp only [hi, Option.map_some, Option.some.injEq] at h
+    subst position
+    obtain ⟨hlt, hspace, _⟩ := List.findIdx?_eq_some_iff_getElem.mp hi
+    have hg : chars.reverse[i]? = some ' ' :=
+      List.getElem?_eq_some_iff.mpr ⟨hlt, by simpa using hspace⟩
+    rw [List.getElem?_reverse (by simpa using hlt)] at hg
+    exact hg
+
+private theorem chosenSpace {chars : List Char} {capacity position : Nat}
+    (h : lastSpace (chars.take (capacity + 1)) = some position) :
+    position ≤ capacity ∧ chars[position]? = some ' ' := by
+  have hget := lastSpace_some h
+  rw [List.getElem?_take] at hget
+  split at hget
+  · rename_i hp
+    exact ⟨by omega, hget⟩
+  · contradiction
+
+private theorem splitAtSpace {chars : List Char} {position : Nat}
+    (h : chars[position]? = some ' ') :
+    significant chars =
+      significant (chars.take position) ++ significant (chars.drop (position + 1)) := by
+  have hs := List.take_append_drop (position + 1) chars
+  rw [List.take_succ, h] at hs
+  have hh := congrArg significant hs
+  simpa [List.append_assoc] using hh.symm
+
+private def fits (capacity : Nat) (row : List Char) : Prop :=
+  row.length ≤ capacity ∨ (row.length = capacity + 1 ∧ row.getLast? = some ' ')
+
+private def rowsFit (capacity : Nat) (rows : List (List Char)) : Prop :=
+  ∀ row ∈ rows, row.length ≤ capacity
+
+/-- Only a final row of a paragraph may use the compatibility exception. -/
+private def paragraphFits (capacity : Nat) (rows : List (List Char)) : Prop :=
+  ∃ prefix last, rows = prefix ++ last ∧ last.length ≤ 1 ∧
+    rowsFit capacity prefix ∧ ∀ row ∈ last, fits capacity row
+
+private theorem finishedFits (capacity : Nat) (acc last : List (List Char))
+    (ha : rowsFit capacity acc) (hl : last.length ≤ 1)
+    (hf : ∀ row ∈ last, fits capacity row) :
+    paragraphFits capacity (acc.reverse ++ last) := by
+  refine ⟨acc.reverse, last, rfl, hl, ?_, hf⟩
+  intro row hm
+  exact ha row (List.mem_reverse.mp hm)
+
+private theorem paragraphFits_row {capacity : Nat} {rows : List (List Char)}
+    (h : paragraphFits capacity rows) : ∀ row ∈ rows, fits capacity row := by
+  obtain ⟨prefix, last, rfl, _, hp, hl⟩ := h
+  intro row hm
+  rcases List.mem_append.mp hm with hm | hm
+  · exact Or.inl (hp row hm)
+  · exact hl row hm
+
+private theorem rowsFit_cons {capacity : Nat} {row : List Char} {acc : List (List Char)}
+    (hr : row.length ≤ capacity) (ha : rowsFit capacity acc) :
+    rowsFit capacity (row :: acc) := by
+  intro r hm
+  rcases List.mem_cons.mp hm with rfl | hm
+  · exact hr
+  · exact ha r hm
+
+private theorem wrapAux_correct (capacity : Nat) (positive : 0 < capacity)
+    (fuel : Nat) (chars : List Char) (enough : chars.length < fuel)
+    (acc : List (List Char)) (ha : rowsFit capacity acc) :
+    payload (wrapAux capacity positive fuel chars enough acc) =
+      payload acc.reverse ++ significant chars ∧
+    paragraphFits capacity (wrapAux capacity positive fuel chars enough acc) := by
+  induction fuel generalizing chars acc with
+  | zero => omega
+  | succ fuel ih =>
+    by_cases he : chars = []
+    · subst chars
+      simp only [wrapAux, dite_true, significant_nil, List.append_nil]
+      refine ⟨rfl, ?_⟩
+      simpa using finishedFits capacity acc [] ha (by simp) (by simp)
+    · by_cases hs : chars = [' ']
+      · subst chars
+        simp only [wrapAux, dite_false (by decide : ([' '] : List Char) ≠ []),
+          ite_true, significant_space, List.append_nil]
+        refine ⟨rfl, ?_⟩
+        simpa using finishedFits capacity acc [] ha (by simp) (by simp)
+      · rw [wrapAux]
+        simp only [dif_neg he, if_neg hs]
+        by_cases ht : chars.drop capacity = []
+        · simp only [if_pos ht]
+          have htake : chars.take capacity = chars := by
+            simpa [ht] using List.take_append_drop capacity chars
+          have hr : (chars.take capacity).length ≤ capacity := by simp
+          constructor
+          · simp [List.reverse_cons, htake]
+          · rw [List.reverse_cons]
+            apply finishedFits capacity acc [chars.take capacity] ha (by simp)
+            intro row hm
+            simp only [List.mem_singleton] at hm
+            subst row
+            exact Or.inl hr
+        · simp only [if_neg ht]
+          cases hp : lastSpace (chars.take (capacity + 1)) with
+          | none =>
+            simp only [hp]
+            have hr : (chars.take capacity).length ≤ capacity := by simp
+            have hrec := ih (chars.drop capacity) (by
+              have hn : 0 < chars.length := by cases chars <;> simp_all
+              simp only [List.length_drop]; omega)
+                (chars.take capacity :: acc) (rowsFit_cons hr ha)
+            constructor
+            · rw [hrec.1, List.reverse_cons, payload_append, payload_cons, payload_nil,
+                List.append_nil, List.append_assoc, ← significant_append,
+                List.take_append_drop]
+            · exact hrec.2
+          | some position =>
+            simp only [hp]
+            obtain ⟨hpos, hget⟩ := chosenSpace hp
+            have hsplit := splitAtSpace hget
+            have hr : (chars.take position).length ≤ capacity := by
+              simp only [List.length_take]; omega
+            by_cases hend : chars.drop (position + 1) = []
+            · simp only [if_pos hend]
+              constructor
+              · simp [List.reverse_cons, hsplit, hend, List.append_assoc]
+              · rw [List.reverse_cons]
+                apply finishedFits capacity acc [chars.take position ++ [' ']] ha (by simp)
+                intro row hm
+                simp only [List.mem_singleton] at hm
+                subst row
+                have hlen : (chars.take position ++ [' ']).length ≤ capacity + 1 := by
+                  simp only [List.length_append, List.length_cons, List.length_nil]
+                  omega
+                by_cases hfit : (chars.take position ++ [' ']).length ≤ capacity
+                · exact Or.inl hfit
+                · exact Or.inr ⟨by omega, by simp⟩
+            · simp only [if_neg hend]
+              have hrec := ih (chars.drop (position + 1)) (by
+                have hn : 0 < chars.length := by cases chars <;> simp_all
+                simp only [List.length_drop]; omega)
+                  (chars.take position :: acc) (rowsFit_cons hr ha)
+              constructor
+              · rw [hrec.1]
+                simp [List.reverse_cons, hsplit, List.append_assoc]
+              · exact hrec.2
+
+private theorem wrapParagraph_correct (width : Nat) (chars : List Char) :
+    payload (wrapParagraph width chars) = significant chars ∧
+    paragraphFits (max 1 (width - 1)) (wrapParagraph width chars) := by
+  unfold wrapParagraph
+  have hh := wrapAux_correct (max 1 (width - 1)) (by omega)
+    ((normalizeAux chars false []).length + 1) (normalizeAux chars false [])
+    (Nat.lt_succ_self _) [] (by simp [rowsFit])
   constructor
-  · intro h line hm
-    exact Nat.le_trans (length_le_longestLine lines line hm) h
-  · intro h
-    exact foldMax_le lines 0 bound (Nat.zero_le _) h
+  · rw [hh.1]
+    simp [normalizeAux_payload]
+  · exact hh.2
 
-/-- A content row has exactly two borders, two spaces, and its final newline
-in addition to the padded content. This is the row function used by renderBubble. -/
-theorem renderRow_length (left right : Char) (width : Nat) (line : String)
-    (h : line.length ≤ width) : (renderRow left right width line).length = width + 5 := by
-  simp only [renderRow, String.length_append, String.length_ofList,
-    List.length_cons, List.length_nil, padRight_length_of_le width line h]
-  omega
+@[simp] private theorem ensureRows_payload (rows : List (List Char)) :
+    payload (ensureRows rows) = payload rows := by
+  by_cases h : rows = [] <;> simp [ensureRows, h]
 
-/-- Every input line, once rendered using the selected common width, has the
-same length. The final newline is included in this count. -/
-theorem rendered_member_length (lines : List String) (line : String)
-    (h : line ∈ lines) (left right : Char) :
-    (renderRow left right (longestLine lines) line).length = longestLine lines + 5 :=
-  renderRow_length left right _ line (length_le_longestLine lines line h)
+private theorem ensureRows_nonempty (rows : List (List Char)) : ensureRows rows ≠ [] := by
+  by_cases h : rows = [] <;> simp [ensureRows, h]
 
-/-- Removing the two leading border characters and taking the original
-content length recovers the exact input, even if the requested width is
-too small. Padding never truncates or modifies the content. -/
-theorem renderRow_recovers_content (left right : Char) (width : Nat) (line : String) :
-    ((renderRow left right width line).toList.drop 2).take line.length =
-      line.toList := by
-  simp only [renderRow, padRight, String.toList_append, String.toList_ofList,
-    List.cons_append, List.nil_append, List.append_assoc]
-  change (line.toList ++ _).take line.length = line.toList
-  exact List.take_left' String.length_toList
+private theorem ensureRows_fits {capacity : Nat} {rows : List (List Char)}
+    (h : ∀ row ∈ rows, fits capacity row) :
+    ∀ row ∈ ensureRows rows, fits capacity row := by
+  intro row hm
+  by_cases he : rows = []
+  · simp [ensureRows, he] at hm
+    subst row
+    exact Or.inl (by simp)
+  · exact h row (by simpa [ensureRows, he] using hm)
 
-/-- Accumulating any suffix of indexed rows increases the scalar length by
-exactly the number of rows times the common row length. -/
-private theorem foldRows_length (mode : BubbleMode) (count width : Nat)
-    (lines : List String) (start : Nat) (acc : String)
-    (h : ∀ line ∈ lines, line.length ≤ width) :
-    (((lines.zipIdx start).map fun (line, index) =>
-      let (left, right) := borders mode count index
-      renderRow left right width line).foldl (fun r s => r ++ s) acc).length =
-      acc.length + lines.length * (width + 5) := by
-  induction lines generalizing start acc with
-  | nil => simp
-  | cons line rest ih =>
-    have hrest : ∀ line ∈ rest, line.length ≤ width := by
-      intro s hs
-      exact h s (by simp [hs])
-    have hrow : (let (left, right) := borders mode count start
-                 renderRow left right width line).length = width + 5 := by
-      cases borders mode count start with
-      | mk left right => exact renderRow_length left right width line (h line (by simp))
-    simp only [List.zipIdx_cons, List.map_cons, List.foldl_cons]
-    rw [ih (start := start + 1) (acc := _) (h := hrest), String.length_append, hrow]
-    simp only [List.length_cons, Nat.add_mul, Nat.one_mul]
-    omega
+private theorem joinedTail_payload (rows : List (List (List Char))) :
+    payload (rows.flatMap (fun q => [] :: q)) = (rows.map payload).flatten := by
+  induction rows with
+  | nil => rfl
+  | cons r rest ih => simp [ih]
 
-private theorem joinedRows_length (mode : BubbleMode) (lines : List String) :
-    (String.join (lines.zipIdx.map fun (line, index) =>
-      let (left, right) := borders mode lines.length index
-      renderRow left right (longestLine lines) line)).length =
-      lines.length * (longestLine lines + 5) := by
-  unfold String.join
-  rw [foldRows_length mode lines.length (longestLine lines) lines 0 ""
-    (fun line h => length_le_longestLine lines line h)]
-  simp
+private theorem joinParagraphs_payload (rows : List (List (List Char))) :
+    payload (joinParagraphs rows) = (rows.map payload).flatten := by
+  cases rows <;> simp [joinParagraphs, joinedTail_payload]
 
-private theorem normalizedBubble_measures (input : List String) :
-    let lines := if input.isEmpty then [""] else input
-    lines.length = max 1 input.length ∧ longestLine lines = longestLine input := by
-  cases input with
-  | nil => simp [longestLine]
-  | cons line rest =>
-    constructor
-    · simp only [List.isEmpty_cons, Bool.false_eq_true, ite_false, List.length_cons] <;> omega
-    · rfl
+private theorem paragraphs_payload (width : Nat) (paragraphs : List (List Char)) :
+    ( (paragraphs.map (fun p => ensureRows (wrapParagraph width p))).map payload).flatten =
+      payload paragraphs := by
+  induction paragraphs with
+  | nil => rfl
+  | cons p rest ih =>
+    simp only [List.map_cons, List.flatten_cons, payload_cons, ensureRows_payload,
+      (wrapParagraph_correct width p).1, ih]
 
-private theorem renderBubble_normalized_length (mode : BubbleMode) (input : List String) :
-    let lines := if input.isEmpty then [""] else input
-    (renderBubble mode input).length = (lines.length + 2) * (longestLine lines + 5) := by
-  have spaceLength : (" " : String).length = 1 := by decide
-  have spaceLFLength : (" \n" : String).length = 2 := by decide
-  simp only [renderBubble, String.length_append, repeatChar_length,
-    joinedRows_length, spaceLength, spaceLFLength, Nat.add_mul]
-  omega
+private theorem joinParagraphs_fits {capacity : Nat} {rows : List (List (List Char))}
+    (h : ∀ paragraph ∈ rows, ∀ row ∈ paragraph, fits capacity row) :
+    ∀ row ∈ joinParagraphs rows, fits capacity row := by
+  cases rows with
+  | nil => simp [joinParagraphs]
+  | cons p rest =>
+    intro row hm
+    simp only [joinParagraphs, List.mem_append, List.mem_flatMap] at hm
+    rcases hm with hm | ⟨q, hq, hm⟩
+    · exact h p (by simp) row hm
+    · rcases List.mem_cons.mp hm with rfl | hm
+      · exact Or.inl (by simp)
+      · exact h q (by simp [hq]) row hm
 
-/-- Exact size of the actual complete bubble, including its two horizontal
-borders, every content row, and all trailing spaces and line feeds.
-Empty input is rendered as a single empty content row. -/
-theorem renderBubble_length (mode : BubbleMode) (input : List String) :
-    (renderBubble mode input).length =
-      (max 1 input.length + 2) * (longestLine input + 5) := by
-  have hm := normalizedBubble_measures input
-  have hb := renderBubble_normalized_length mode input
-  dsimp only at hm hb
-  rw [hm.1, hm.2] at hb
-  exact hb
+private theorem prepareWrappedRows_correct (width : Nat) (chars : List Char) :
+    payload (prepareWrappedRows width chars) = significant chars ∧
+    prepareWrappedRows width chars ≠ [] ∧
+    ∀ row ∈ prepareWrappedRows width chars, fits (max 1 (width - 1)) row := by
+  unfold prepareWrappedRows
+  constructor
+  · simp only [ensureRows_payload, dropTrailingEmpty_payload, joinParagraphs_payload,
+      paragraphs_payload, paragraphScan_payload, List.reverse_nil, payload_nil,
+      significant_nil, List.nil_append]
+  · refine ⟨ensureRows_nonempty _, ?_⟩
+    apply ensureRows_fits
+    intro row hm
+    apply joinParagraphs_fits _ row (mem_dropTrailingEmpty hm)
+    intro paragraph hp
+    obtain ⟨p, _, rfl⟩ := List.mem_map.mp hp
+    exact ensureRows_fits (paragraphFits_row (wrapParagraph_correct width p).2)
 
-/-- Changing speech to thought changes the delimiters but never the scalar
-length of the complete bubble. -/
-theorem renderBubble_say_think_same_length (input : List String) :
-    (renderBubble .say input).length = (renderBubble .think input).length := by
-  rw [renderBubble_length, renderBubble_length]
-
-/-- Exact output size for the production pure pipeline called by the CLI,
-including arbitrary message preparation and arbitrary cow art. -/
-theorem renderMessage_length (config : Config) (message art : String) :
-    (renderMessage config message art).length =
-      (max 1 (prepareLines config message).length + 2) *
-        (longestLine (prepareLines config message) + 5) + art.length := by
-  rw [renderMessage, String.length_append, renderBubble_length]
-
-/-- The cow art is preserved exactly, at the offset predicted by the
-complete-bubble size theorem. The proof covers custom art as well. -/
-theorem renderMessage_recovers_art (config : Config) (message art : String) :
-    (renderMessage config message art).toList.drop
-      ((max 1 (prepareLines config message).length + 2) *
-        (longestLine (prepareLines config message) + 5)) = art.toList := by
-  rw [← renderBubble_length config.mode (prepareLines config message),
-    renderMessage, String.toList_append]
-  exact List.drop_left' String.length_toList
+/-- End-to-end correctness of the executable's wrapped text preparation.
+Every non-ASCII-whitespace scalar is preserved, with multiplicity and order;
+there is always at least one content row, and no row exceeds the effective
+capacity except by one literal trailing space (original Perl compatibility).
+The proof covers every message and natural width, including direct library
+calls outside the CLI's accepted width range. -/
+theorem prepareLines_wrapped_correct (config : Config) (message : String)
+    (h : config.noWrap = false) :
+    let lines := prepareLines config message
+    let capacity := max 1 (config.width - 1)
+    (lines.map (fun line => line.toList.filter (fun c => !Wrap.asciiSpace c))).flatten =
+      message.toList.filter (fun c => !Wrap.asciiSpace c) ∧
+    lines ≠ [] ∧
+    ∀ line ∈ lines, line.length ≤ capacity ∨
+      (line.length = capacity + 1 ∧ line.toList.getLast? = some ' ') := by
+  have hh := prepareWrappedRows_correct config.width message.toList
+  simp only [prepareLines, h, Bool.false_eq_true, ite_false]
+  constructor
+  · simpa [payload, significant, List.map_map, Function.comp_def, String.toList_ofList] using hh.1
+  · constructor
+    · simpa using hh.2.1
+    · intro line hm
+      obtain ⟨row, hr, rfl⟩ := List.mem_map.mp hm
+      simpa [fits, String.length_ofList, String.toList_ofList] using hh.2.2 row hr
 
 end Cowsay
