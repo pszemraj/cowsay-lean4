@@ -2,6 +2,7 @@ import Cowsay
 import Cowsay.Properties
 import Tests.CLI
 import Tests.Templates
+import Tests.WrapCompatibility
 
 namespace Cowsay.Tests
 
@@ -167,6 +168,7 @@ def main : IO UInt32 := do
     Cowsay.Tests.testCLI check
     Cowsay.Tests.testTemplates check
     Cowsay.Tests.testRendering check
+    Cowsay.Tests.testWrapCompatibility check
     Cowsay.Tests.testExecutable check
     IO.println s!"{← count.get} checks; {← failed.get} failures."
     return if (← failed.get) == 0 then 0 else 1
