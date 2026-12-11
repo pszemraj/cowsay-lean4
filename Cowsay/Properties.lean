@@ -8,6 +8,7 @@ Correctness of the real wrapped-input pipeline. Elementary list identities
 are private proof infrastructure, not advertised verification targets.
 -/
 set_option warningAsError true
+set_option linter.unusedSimpArgs false
 
 namespace Cowsay
 
@@ -31,7 +32,12 @@ private theorem significant_cons (c : Char) (cs : List Char) :
   exact significant_append _ _
 private theorem significant_singleton_of_space (c : Char) (h : asciiSpace c = true) :
     significant [c] = [] := by
-  simp [significant, List.filter_cons, h]
+  simp [significant, h]
+
+@[simp] private theorem significant_space_cons (cs : List Char) :
+    significant (' ' :: cs) = significant cs := by
+  rw [significant_cons, significant_space]
+  simp
 
 @[simp] private theorem payload_nil : payload [] = [] := rfl
 @[simp] private theorem payload_cons (r : List Char) (rs : List (List Char)) :
@@ -46,13 +52,14 @@ private theorem normalizeAux_payload (chars : List Char) (previous : Bool) (acc 
   | nil => simp [normalizeAux]
   | cons c rest ih =>
     simp only [normalizeAux]
+    rw [significant_cons c rest]
     split
     · rename_i h
       have hc := significant_singleton_of_space c h
       cases previous <;>
-        simp [ih, significant_cons, hc, List.reverse_cons, List.append_assoc]
+        simp [ih, hc, List.reverse_cons, List.append_assoc]
     · rw [ih]
-      simp [significant_cons, List.reverse_cons, List.append_assoc]
+      simp [List.reverse_cons, List.append_assoc]
 
 private theorem paragraphScan_payload (chars : List Char) (skipping : Bool)
     (current : List Char) (acc : List (List Char)) :
@@ -62,14 +69,15 @@ private theorem paragraphScan_payload (chars : List Char) (skipping : Bool)
   | nil => simp [paragraphScan, List.reverse_cons, List.append_assoc]
   | cons c rest ih =>
     simp only [paragraphScan]
+    rw [significant_cons c rest]
     split
     · rename_i h
-      have hc := significant_singleton_of_space c (Bool.and_eq_true.mp h).2
+      have hc := significant_singleton_of_space c (Bool.and_eq_true_iff.mp h).2
       rw [ih]
-      simp [significant_cons, hc, List.append_assoc]
+      simp [hc, List.append_assoc]
     · split
       · rename_i h
-        have hc : c = '\n' := by simpa using (Bool.and_eq_true.mp h).1
+        have hc : c = '\n' := by simpa using (Bool.and_eq_true_iff.mp h).1
         subst c
         rw [ih]
         simp [significant_cons, List.reverse_cons, List.append_assoc]
@@ -95,7 +103,8 @@ private theorem mem_dropTrailingEmpty {rows : List (List Char)} {row : List Char
     (h : row ∈ dropTrailingEmpty rows) : row ∈ rows := by
   have h' : row ∈ rows.reverse.dropWhile List.isEmpty := by
     simpa [dropTrailingEmpty] using h
-  have hs : rows.reverse.dropWhile List.isEmpty <+ rows.reverse := List.dropWhile_sublist _
+  have hs : List.Sublist (rows.reverse.dropWhile List.isEmpty) rows.reverse :=
+    List.dropWhile_sublist _
   exact List.mem_reverse.mp (hs.subset h')
 
 private theorem lastSpace_some {chars : List Char} {position : Nat}
@@ -128,7 +137,7 @@ private theorem splitAtSpace {chars : List Char} {position : Nat}
     significant chars =
       significant (chars.take position) ++ significant (chars.drop (position + 1)) := by
   have hs := List.take_append_drop (position + 1) chars
-  rw [List.take_succ, h] at hs
+  rw [List.take_add_one, h] at hs
   have hh := congrArg significant hs
   simpa [List.append_assoc] using hh.symm
 
@@ -140,8 +149,8 @@ private def rowsFit (capacity : Nat) (rows : List (List Char)) : Prop :=
 
 /-- Only a final row of a paragraph may use the compatibility exception. -/
 private def paragraphFits (capacity : Nat) (rows : List (List Char)) : Prop :=
-  ∃ prefix last, rows = prefix ++ last ∧ last.length ≤ 1 ∧
-    rowsFit capacity prefix ∧ ∀ row ∈ last, fits capacity row
+  ∃ before last, rows = before ++ last ∧ last.length ≤ 1 ∧
+    rowsFit capacity before ∧ ∀ row ∈ last, fits capacity row
 
 private theorem finishedFits (capacity : Nat) (acc last : List (List Char))
     (ha : rowsFit capacity acc) (hl : last.length ≤ 1)
@@ -153,7 +162,7 @@ private theorem finishedFits (capacity : Nat) (acc last : List (List Char))
 
 private theorem paragraphFits_row {capacity : Nat} {rows : List (List Char)}
     (h : paragraphFits capacity rows) : ∀ row ∈ rows, fits capacity row := by
-  obtain ⟨prefix, last, rfl, _, hp, hl⟩ := h
+  obtain ⟨before, last, rfl, _, hp, hl⟩ := h
   intro row hm
   rcases List.mem_append.mp hm with hm | hm
   · exact Or.inl (hp row hm)
@@ -178,22 +187,20 @@ private theorem wrapAux_correct (capacity : Nat) (positive : 0 < capacity)
   | succ fuel ih =>
     by_cases he : chars = []
     · subst chars
-      simp only [wrapAux, dite_true, significant_nil, List.append_nil]
-      refine ⟨rfl, ?_⟩
-      simpa using finishedFits capacity acc [] ha (by simp) (by simp)
+      have hb := finishedFits capacity acc [] ha (by simp) (by simp)
+      simpa [wrapAux] using hb
     · by_cases hs : chars = [' ']
       · subst chars
-        simp only [wrapAux, dite_false (by decide : ([' '] : List Char) ≠ []),
-          ite_true, significant_space, List.append_nil]
-        refine ⟨rfl, ?_⟩
-        simpa using finishedFits capacity acc [] ha (by simp) (by simp)
+        have hb := finishedFits capacity acc [] ha (by simp) (by simp)
+        simpa [wrapAux] using hb
       · rw [wrapAux]
-        simp only [dif_neg he, if_neg hs]
+        simp only [dite_eq_right he, ite_eq_right hs]
         by_cases ht : chars.drop capacity = []
-        · simp only [if_pos ht]
+        · simp only [ite_eq_left ht]
           have htake : chars.take capacity = chars := by
             simpa [ht] using List.take_append_drop capacity chars
-          have hr : (chars.take capacity).length ≤ capacity := by simp
+          have hr : (chars.take capacity).length ≤ capacity := by
+            simp only [List.length_take]; omega
           constructor
           · simp [List.reverse_cons, htake]
           · rw [List.reverse_cons]
@@ -202,11 +209,12 @@ private theorem wrapAux_correct (capacity : Nat) (positive : 0 < capacity)
             simp only [List.mem_singleton] at hm
             subst row
             exact Or.inl hr
-        · simp only [if_neg ht]
+        · simp only [ite_eq_right ht]
           cases hp : lastSpace (chars.take (capacity + 1)) with
           | none =>
             simp only [hp]
-            have hr : (chars.take capacity).length ≤ capacity := by simp
+            have hr : (chars.take capacity).length ≤ capacity := by
+            simp only [List.length_take]; omega
             have hrec := ih (chars.drop capacity) (by
               have hn : 0 < chars.length := by cases chars <;> simp_all
               simp only [List.length_drop]; omega)
@@ -223,7 +231,7 @@ private theorem wrapAux_correct (capacity : Nat) (positive : 0 < capacity)
             have hr : (chars.take position).length ≤ capacity := by
               simp only [List.length_take]; omega
             by_cases hend : chars.drop (position + 1) = []
-            · simp only [if_pos hend]
+            · simp only [ite_eq_left hend]
               constructor
               · simp [List.reverse_cons, hsplit, hend, List.append_assoc]
               · rw [List.reverse_cons]
@@ -237,7 +245,7 @@ private theorem wrapAux_correct (capacity : Nat) (positive : 0 < capacity)
                 by_cases hfit : (chars.take position ++ [' ']).length ≤ capacity
                 · exact Or.inl hfit
                 · exact Or.inr ⟨by omega, by simp⟩
-            · simp only [if_neg hend]
+            · simp only [ite_eq_right hend]
               have hrec := ih (chars.drop (position + 1)) (by
                 have hn : 0 < chars.length := by cases chars <;> simp_all
                 simp only [List.length_drop]; omega)
@@ -344,7 +352,8 @@ theorem prepareLines_wrapped_correct (config : Config) (message : String)
   have hh := prepareWrappedRows_correct config.width message.toList
   simp only [prepareLines, h, Bool.false_eq_true, ite_false]
   constructor
-  · simpa [payload, significant, List.map_map, Function.comp_def, String.toList_ofList] using hh.1
+  · simp only [List.map_map, Function.comp_def, String.toList_ofList]
+    exact hh.1
   · constructor
     · simpa using hh.2.1
     · intro line hm
