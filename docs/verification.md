@@ -18,7 +18,7 @@ The test suite covers all 256 subsets of mood options in four spellings or order
 
 ## What is proved?
 
-`Cowsay/Properties.lean` imports the actual rendering definitions, not an independent model. Its seven public theorems are:
+`Cowsay/Properties.lean` imports the actual rendering and runtime definitions, not an independent model. Its twelve public theorems are:
 
 | Theorem | Claim |
 | --- | --- |
@@ -29,8 +29,29 @@ The test suite covers all 256 subsets of mood options in four spellings or order
 | `longestLine_le_iff` | The chosen width is the least common bound. |
 | `renderRow_length` | A fitting row has width + 5 scalars, counting borders, spaces and newline. |
 | `rendered_member_length` | Every member row at the common width has the same scalar length. |
+| `renderRow_recovers_content` | Drop two leading characters, then take the original content length: the input line is recovered exactly, even when the requested width is too small. |
+| `renderBubble_length` | The complete bubble has exactly `(max 1 input.length + 2) * (longestLine input + 5)` scalar values. |
+| `renderBubble_say_think_same_length` | Changing between speech and thought mode does not change total bubble length. |
+| `renderMessage_length` | The exact size of the full pure rendering pipeline is the bubble size computed from prepared lines, plus the art length. |
+| `renderMessage_recovers_art` | Dropping the predicted bubble size from the actual complete output recovers the entire original art verbatim. |
 
-To inspect the transitive axioms of those declarations using Lean itself:
+### Exact size of the actual output
+
+Let `n` be the number of prepared content rows (at least one after empty-input normalization) and `w` be the maximum Unicode scalar length of those rows. Each content row has exactly `w + 5` scalars, including its two delimiters, two spaces and final LF. Each horizontal border also has `w + 5` scalars, including its leading and trailing spaces and final LF. The real `renderBubble` function therefore emits exactly `(n + 2) * (w + 5)` scalars. The proof inducts over the production indexed-row traversal and its string-append accumulator; it does not assume this size as an invariant of a separate model. The empty-list case is included, with `n = 1` and `w = 0`.
+
+For example, `renderBubble .say ["moo", "hi"]` has exactly 32 scalar values: four newline-terminated rows of eight scalars. Changing to `.think` leaves the size unchanged. `renderMessage` is precisely the pure function whose output the CLI writes to stdout after input preparation and art lookup; the new theorems quantify over every configuration, message and art string. The art theorem identifies an exact character offset, not merely a suffix existence claim. Row recovery guarantees that the renderer never discards or changes prepared content while padding. It does not assert that wrapping or whitespace normalization preserves the original raw input byte-for-byte.
+
+### Axiom audit
+
+Run the same automated allowlist audit as CI:
+
+```sh
+lake env lean Tests/ProofAudit.lean
+```
+
+The audit uses Lean's `collectAxioms` to inspect all twelve named theorems and fails on any axiom outside `propext`, `Classical.choice`, and `Quot.sound`. The proof module also sets `warningAsError` to reject incomplete proofs reported as warnings. This is an axiom dependency check in addition to ordinary kernel checking; it is not an independent kernel or compiler verification.
+
+To inspect the transitive axioms of those declarations manually using Lean itself:
 
 ```sh
 lake env lean --stdin <<'LEAN'
@@ -42,10 +63,15 @@ import Cowsay.Properties
 #print axioms Cowsay.longestLine_le_iff
 #print axioms Cowsay.renderRow_length
 #print axioms Cowsay.rendered_member_length
+#print axioms Cowsay.renderRow_recovers_content
+#print axioms Cowsay.renderBubble_length
+#print axioms Cowsay.renderBubble_say_think_same_length
+#print axioms Cowsay.renderMessage_length
+#print axioms Cowsay.renderMessage_recovers_art
 LEAN
 ```
 
-These are statements about scalar lengths and the actual row renderer. They do not prove terminal-cell alignment, preservation of all possible input by wrapping, absence of I/O failures, compiler correctness, or universal equivalence with the original. In particular, the empty-input normalization and the choice of row delimiters in the complete bubble are separately tested. The default build checks the theorem module through `Cowsay.lean`.
+The theorems concern scalar lengths, the actual row and complete-bubble renderers, and exact cow-art recovery from the full pure output. They do not prove terminal-cell alignment, delimiter correctness for every index, preservation of raw input by wrapping, absence of I/O failures, compiler correctness, or universal equivalence with the original. The exact delimiter choices are separately tested. The default build checks the theorem module through `Cowsay.lean`.
 
 ## Differential comparison
 

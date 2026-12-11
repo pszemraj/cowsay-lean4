@@ -229,17 +229,35 @@ an independent reference. It compares complete output across all 47 designs,
 both bubble modes, moods, custom faces, wrapping widths, whitespace cases,
 stdin, and generated messages. The original program is not bundled.
 
-Seven theorems in `Cowsay/Properties.lean` prove properties of functions that
-the renderer actually uses: character repetition length, padding length,
-the selected maximum line width, and equal content-row lengths. The proofs
-are checked by Lean's kernel and use only bundled Lean libraries. They contain
-no `sorry`, additional axioms, or `native_decide`.
+Twelve theorems in [`Cowsay/Properties.lean`](Cowsay/Properties.lean) establish
+properties of the actual production renderer. The central result is the exact
+size of a complete speech or thought bubble, for every list of input lines:
 
-These theorems cover layout invariants measured in Unicode scalar values.
-They do not constitute a proof of the entire command-line application or of
-equivalence with Perl. Compatibility evidence comes from the independent
-output comparisons and regression tests. See [verification notes](docs/verification.md)
-for the exact scope of these guarantees and how to reproduce the checks.
+```lean
+theorem renderBubble_length (mode : BubbleMode) (input : List String) :
+    (renderBubble mode input).length =
+      (max 1 input.length + 2) * (longestLine input + 5)
+```
+
+For `n` prepared lines (at least one) and maximum content width `w`, the bubble
+contains exactly `(n + 2) * (w + 5)` Unicode scalar values, including all spaces,
+delimiters, horizontal borders and newlines. Empty input is covered. A second
+result proves that the actual `renderMessage` pipeline has this exact size plus
+the cow art's length. Further theorems recover the prepared content from each
+row and the exact original art from the full output at the predicted offset.
+
+Lean's kernel checks the proofs, which use only bundled Lean libraries. The
+CI axiom audit rejects dependencies outside the three standard axioms:
+
+```sh
+lake env lean Tests/ProofAudit.lean
+```
+
+These guarantees concern rendering and Unicode scalar lengths, not terminal
+cell alignment, input wrapping correctness, I/O, or universal equivalence
+with Perl. Compatibility evidence comes from differential and regression tests.
+See [verification notes](docs/verification.md) for all theorem statements,
+limitations, and reproducibility instructions.
 
 ## Source layout
 

@@ -139,8 +139,9 @@ private theorem normalizedBubble_measures (input : List String) :
   cases input with
   | nil => simp [longestLine]
   | cons line rest =>
-    simp only [List.isEmpty_cons, Bool.false_eq_true, if_false, List.length_cons]
-    exact ⟨by omega, rfl⟩
+    constructor
+    · simp only [List.isEmpty_cons, Bool.false_eq_true, ite_false, List.length_cons] <;> omega
+    · rfl
 
 private theorem renderBubble_normalized_length (mode : BubbleMode) (input : List String) :
     let lines := if input.isEmpty then [""] else input
