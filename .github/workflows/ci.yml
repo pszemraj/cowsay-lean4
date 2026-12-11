@@ -34,3 +34,95 @@ jobs:
             echo 'Installer unexpectedly overwrote an existing executable' >&2
             exit 1
           fi
+
+  comparator:
+    name: Comparator (${{ matrix.mode }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [standard, paranoid]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: leanprover/lean-action@v1
+        with:
+          auto-config: false
+          build: false
+          test: false
+          lint: false
+          use-mathlib-cache: false
+          use-github-cache: false
+      - name: Set up sandbox
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bubblewrap
+          if ! bwrap --unshare-user --unshare-net --ro-bind / / --dev /dev --proc /proc true; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+            bwrap --unshare-user --unshare-net --ro-bind / / --dev /dev --proc /proc true
+          fi
+      - name: Check against frozen challenge from a clean source tree
+        env:
+          MODE: ${{ matrix.mode }}
+        run: |
+          work="$(mktemp -d "$RUNNER_TEMP/cowsay-comparator.XXXXXX")"
+          git archive HEAD | tar -x -C "$work"
+          cd "$work"
+          test ! -e .lake
+          if [ "$MODE" = paranoid ]; then
+            lake comparator --paranoid
+          else
+            lake comparator
+          fi
+
+      - name: Adversarial comparator controls
+        if: matrix.mode == 'standard'
+        shell: bash
+        run: |
+          set -euo pipefail
+          fresh_tree() {
+            local work
+            work="$(mktemp -d "$RUNNER_TEMP/cowsay-mutation.XXXXXX")"
+            git archive HEAD | tar -x -C "$work"
+            printf '%s\n' "$work"
+          }
+          rejects() {
+            local work="$1" reason="$2" status=0 log
+            log="$(mktemp "$RUNNER_TEMP/cowsay-comparator.XXXXXX.log")"
+            (cd "$work"; test ! -e .lake; lake comparator) >"$log" 2>&1 || status=$?
+            cat "$log"
+            test "$status" -eq 1
+            grep -F "$reason" "$log"
+          }
+
+          # Well-typed proof of a different (trivial) statement.
+          work="$(fresh_tree)"
+          cat >"$work/Cowsay/Properties.lean" <<'LEAN'
+          import Cowsay.Wrap
+          namespace Cowsay
+          theorem prepareLines_wrapped_correct : True := True.intro
+          end Cowsay
+          LEAN
+          rejects "$work" "Challenge and solution theorem statement do not match: 'Cowsay.prepareLines_wrapped_correct'"
+
+          # Change a transitive production definition, without changing the
+          # theorem or introducing an axiom. This mutation affects only the
+          # no-wrap branch, so the wrapped-mode proof should still compile.
+          work="$(fresh_tree)"
+          sed -i 's/^    (message\.splitOn .*).map expandTabs$/    [""]/' "$work/Cowsay/Wrap.lean"
+          grep -Fx '    [""]' "$work/Cowsay/Wrap.lean"
+          rejects "$work" "Const does not match between challenge and target 'Cowsay.prepareLines'"
+
+          # Keep the exact theorem statement; smuggle in False as an axiom.
+          # Use the frozen statement, not the solution's proof or theorem type.
+          work="$(fresh_tree)"
+          {
+            printf '%s\n' 'import Cowsay.Wrap' 'namespace Cowsay' 'axiom comparatorAttack : False'
+            sed -n '/^theorem prepareLines_wrapped_correct /,/^  sorry$/p' "$work/Verification/Challenge.lean" |
+              sed 's/^  sorry$/  exact False.elim comparatorAttack/'
+            printf '%s\n' 'end Cowsay'
+          } > "$work/Cowsay/Properties.lean"
+          rejects "$work" "Illegal axiom detected: 'Cowsay.comparatorAttack'"
+          echo 'All three adversarial controls rejected for the intended reasons.'

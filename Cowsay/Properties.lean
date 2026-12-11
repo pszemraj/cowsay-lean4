@@ -334,30 +334,183 @@ private theorem prepareWrappedRows_correct (width : Nat) (chars : List Char) :
     obtain ⟨p, _, rfl⟩ := List.mem_map.mp hp
     exact ensureRows_fits (paragraphFits_row (wrapParagraph_correct width p).2)
 
-/-- End-to-end correctness of the executable's wrapped text preparation.
-Every non-ASCII-whitespace scalar is preserved, with multiplicity and order;
-there is always at least one content row, and no row exceeds the effective
-capacity except by one literal trailing space (original Perl compatibility).
-The proof covers every message and natural width, including direct library
-calls outside the CLI's accepted width range. -/
+
+/-! In addition to preserving the significant-character stream, ensure that
+no ASCII formatting controls survive inside a prepared row. -/
+
+private def cleanRow (row : List Char) : Prop :=
+  ∀ c ∈ row, c = ' ' ∨ asciiSpace c = false
+
+private def cleanRows (rows : List (List Char)) : Prop :=
+  ∀ row ∈ rows, cleanRow row
+
+@[simp] private theorem cleanRow_nil : cleanRow [] := by
+  simp [cleanRow]
+
+@[simp] private theorem cleanRow_cons (c : Char) (cs : List Char) :
+    cleanRow (c :: cs) ↔ (c = ' ' ∨ asciiSpace c = false) ∧ cleanRow cs := by
+  simp [cleanRow, List.forall_mem_cons]
+
+@[simp] private theorem cleanRow_reverse (cs : List Char) :
+    cleanRow cs.reverse ↔ cleanRow cs := by
+  simp [cleanRow]
+
+@[simp] private theorem cleanRow_append (a b : List Char) :
+    cleanRow (a ++ b) ↔ cleanRow a ∧ cleanRow b := by
+  constructor
+  · intro h
+    exact ⟨fun c hc => h c (List.mem_append.mpr (Or.inl hc)),
+      fun c hc => h c (List.mem_append.mpr (Or.inr hc))⟩
+  · rintro ⟨ha, hb⟩ c hc
+    rcases List.mem_append.mp hc with hc | hc
+    · exact ha c hc
+    · exact hb c hc
+
+@[simp] private theorem cleanRows_append (a b : List (List Char)) :
+    cleanRows (a ++ b) ↔ cleanRows a ∧ cleanRows b := by
+  constructor
+  · intro h
+    exact ⟨fun r hr => h r (List.mem_append.mpr (Or.inl hr)),
+      fun r hr => h r (List.mem_append.mpr (Or.inr hr))⟩
+  · rintro ⟨ha, hb⟩ r hr
+    rcases List.mem_append.mp hr with hr | hr
+    · exact ha r hr
+    · exact hb r hr
+
+@[simp] private theorem cleanRows_nil : cleanRows [] := by
+  simp [cleanRows]
+
+@[simp] private theorem cleanRows_cons (row : List Char) (rows : List (List Char)) :
+    cleanRows (row :: rows) ↔ cleanRow row ∧ cleanRows rows := by
+  simp [cleanRows, List.forall_mem_cons]
+
+@[simp] private theorem cleanRows_reverse (rows : List (List Char)) :
+    cleanRows rows.reverse ↔ cleanRows rows := by
+  simp [cleanRows]
+
+private theorem clean_take {cs : List Char} (h : cleanRow cs) (n : Nat) :
+    cleanRow (cs.take n) :=
+  fun c hm => h c (List.mem_of_mem_take hm)
+
+private theorem clean_drop {cs : List Char} (h : cleanRow cs) (n : Nat) :
+    cleanRow (cs.drop n) :=
+  fun c hm => h c (List.mem_of_mem_drop hm)
+
+private theorem normalizeAux_clean (cs : List Char) (previous : Bool) (acc : List Char)
+    (ha : cleanRow acc) : cleanRow (normalizeAux cs previous acc) := by
+  induction cs generalizing previous acc with
+  | nil => simpa [normalizeAux] using ha
+  | cons c rest ih =>
+    simp only [normalizeAux]
+    split
+    · cases previous <;> apply ih <;> simp [ha]
+    · rename_i hn
+      have hc : asciiSpace c = false := by
+        cases h : asciiSpace c <;> simp_all
+      apply ih
+      simp [hc, ha]
+
+private theorem wrapAux_clean (capacity : Nat) (positive : 0 < capacity)
+    (fuel : Nat) (chars : List Char) (enough : chars.length < fuel)
+    (acc : List (List Char)) (hc : cleanRow chars) (ha : cleanRows acc) :
+    cleanRows (wrapAux capacity positive fuel chars enough acc) := by
+  induction fuel generalizing chars acc with
+  | zero => omega
+  | succ fuel ih =>
+    by_cases he : chars = []
+    · simpa [wrapAux, he] using ha
+    · by_cases hs : chars = [' ']
+      · simpa [wrapAux, hs] using ha
+      · rw [wrapAux]
+        simp only [dite_eq_right he, ite_eq_right hs]
+        by_cases ht : chars.drop capacity = []
+        · simp [ht, clean_take hc capacity, ha]
+        · simp only [ite_eq_right ht]
+          cases hp : lastSpace (chars.take (capacity + 1)) with
+          | none =>
+            simp only [hp]
+            apply ih
+            · exact clean_drop hc capacity
+            · simp [clean_take hc capacity, ha]
+          | some position =>
+            simp only [hp]
+            by_cases hend : chars.drop (position + 1) = []
+            · simp [hend, clean_take hc position, ha]
+            · simp only [ite_eq_right hend]
+              apply ih
+              · exact clean_drop hc (position + 1)
+              · simp [clean_take hc position, ha]
+
+private theorem wrapParagraph_clean (width : Nat) (cs : List Char) :
+    cleanRows (wrapParagraph width cs) := by
+  unfold wrapParagraph
+  apply wrapAux_clean
+  · exact normalizeAux_clean cs false [] cleanRow_nil
+  · exact cleanRows_nil
+
+private theorem ensureRows_clean {rows : List (List Char)} (h : cleanRows rows) :
+    cleanRows (ensureRows rows) := by
+  by_cases he : rows = [] <;> simp [ensureRows, he, h]
+
+private theorem joinParagraphs_clean {rows : List (List (List Char))}
+    (h : ∀ paragraph ∈ rows, cleanRows paragraph) :
+    cleanRows (joinParagraphs rows) := by
+  cases rows with
+  | nil => simp [joinParagraphs]
+  | cons p rest =>
+    intro row hm
+    simp only [joinParagraphs, List.mem_append, List.mem_flatMap] at hm
+    rcases hm with hm | ⟨q, hq, hm⟩
+    · exact h p (by simp) row hm
+    · rcases List.mem_cons.mp hm with rfl | hm
+      · exact cleanRow_nil
+      · exact h q (by simp [hq]) row hm
+
+private theorem prepareWrappedRows_clean (width : Nat) (chars : List Char) :
+    cleanRows (prepareWrappedRows width chars) := by
+  unfold prepareWrappedRows
+  apply ensureRows_clean
+  intro row hm
+  apply joinParagraphs_clean _ row (mem_dropTrailingEmpty hm)
+  intro paragraph hp
+  obtain ⟨p, _, rfl⟩ := List.mem_map.mp hp
+  exact ensureRows_clean (wrapParagraph_clean width p)
+
+/-- Conservation and shape contract for the production wrapped preparation.
+The six ASCII whitespace characters are specified literally, independently
+of the implementation classifier. All other Unicode scalars are preserved
+in sequence. Rows are nonempty as a list, respect the effective width
+(up to the documented trailing-space exception), and contain no ASCII
+formatting whitespace other than literal spaces. -/
 theorem prepareLines_wrapped_correct (config : Config) (message : String)
     (h : config.noWrap = false) :
     let lines := prepareLines config message
     let capacity := max 1 (config.width - 1)
-    (lines.map (fun line => line.toList.filter (fun c => !Wrap.asciiSpace c))).flatten =
-      message.toList.filter (fun c => !Wrap.asciiSpace c) ∧
+    (lines.map (fun line => line.toList.filter (fun c => !(c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\x0b' || c == '\x0c')))).flatten =
+      message.toList.filter (fun c => !(c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\x0b' || c == '\x0c')) ∧
     lines ≠ [] ∧
-    ∀ line ∈ lines, line.length ≤ capacity ∨
-      (line.length = capacity + 1 ∧ line.toList.getLast? = some ' ') := by
+    (∀ line ∈ lines, line.length ≤ capacity ∨
+      (line.length = capacity + 1 ∧ line.toList.getLast? = some ' ')) ∧
+    ∀ line ∈ lines, ∀ c ∈ line.toList,
+      c = ' ' ∨ (c == '\t' || c == '\n' || c == '\r' || c == '\x0b' || c == '\x0c') = false := by
   have hh := prepareWrappedRows_correct config.width message.toList
+  have hclean := prepareWrappedRows_clean config.width message.toList
   simp only [prepareLines, h, Bool.false_eq_true, ite_false]
-  constructor
+  refine ⟨?_, ?_, ?_, ?_⟩
   · simp only [List.map_map, Function.comp_def, String.toList_ofList]
     exact hh.1
-  · constructor
-    · simpa using hh.2.1
-    · intro line hm
-      obtain ⟨row, hr, rfl⟩ := List.mem_map.mp hm
-      simpa [fits, String.length_ofList, String.toList_ofList] using hh.2.2 row hr
+  · simpa using hh.2.1
+  · intro line hm
+    obtain ⟨row, hr, rfl⟩ := List.mem_map.mp hm
+    simpa [fits, String.length_ofList, String.toList_ofList] using hh.2.2 row hr
+  · intro line hm c hc
+    obtain ⟨row, hr, rfl⟩ := List.mem_map.mp hm
+    rw [String.toList_ofList] at hc
+    rcases hclean row hr c hc with hs | hs
+    · exact Or.inl hs
+    · right
+      have hs' : (c == ' ' || (c == '\t' || c == '\n' || c == '\r' || c == '\x0b' || c == '\x0c')) = false := by
+        simpa [asciiSpace, Bool.or_assoc] using hs
+      exact (Bool.or_eq_false_iff.mp hs').2
 
 end Cowsay

@@ -15,4 +15,6 @@ For a behavior change, add a focused regression case in `Tests/CLI.lean`, `Tests
 
 Preserve the end-to-end correctness theorem in `Cowsay/Properties.lean` when changing wrapping. Run `lake env lean Tests/ProofAudit.lean` as well as `lake build` and `lake test`. Additional public theorem targets should establish consequential properties of production algorithms; keep routine supporting lemmas private. Do not use `sorry`, custom axioms, or trusted native evaluation in proofs. The test-only legacy wrapper is a fixed regression oracle and must not be changed to mirror production code merely to make comparisons pass.
 
+The comparator challenge is a trusted reference, not a file to regenerate from candidate proof code. Changes to its statement, reviewed definition snapshot, or axiom policy require independent review. Run `lake comparator` and `lake comparator --paranoid` from distinct clean source trees with the sandbox enabled. The CI negative controls must reject altered statements, transitive definitions, and unauthorized axioms for the intended reason. Do not weaken the contract or bypass sandboxing to make a check pass.
+
 Please avoid committing `.lake`, generated C, or native executables. Preserve `LICENSE`, `NOTICE`, and the third-party notices. Include the commands you ran and relevant platform details in a pull request.
