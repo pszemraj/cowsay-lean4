@@ -357,7 +357,25 @@ private def cleanRows (rows : List (List Char)) : Prop :=
 
 @[simp] private theorem cleanRow_append (a b : List Char) :
     cleanRow (a ++ b) ↔ cleanRow a ∧ cleanRow b := by
-  simp [cleanRow, List.forall_mem_append]
+  constructor
+  · intro h
+    exact ⟨fun c hc => h c (List.mem_append.mpr (Or.inl hc)),
+      fun c hc => h c (List.mem_append.mpr (Or.inr hc))⟩
+  · rintro ⟨ha, hb⟩ c hc
+    rcases List.mem_append.mp hc with hc | hc
+    · exact ha c hc
+    · exact hb c hc
+
+@[simp] private theorem cleanRows_append (a b : List (List Char)) :
+    cleanRows (a ++ b) ↔ cleanRows a ∧ cleanRows b := by
+  constructor
+  · intro h
+    exact ⟨fun r hr => h r (List.mem_append.mpr (Or.inl hr)),
+      fun r hr => h r (List.mem_append.mpr (Or.inr hr))⟩
+  · rintro ⟨ha, hb⟩ r hr
+    rcases List.mem_append.mp hr with hr | hr
+    · exact ha r hr
+    · exact hb r hr
 
 @[simp] private theorem cleanRows_nil : cleanRows [] := by
   simp [cleanRows]
