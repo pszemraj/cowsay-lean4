@@ -239,6 +239,7 @@ the following for every message and width in wrapped mode:
 - The resulting list of rows is never empty.
 - Every row fits the effective capacity `max 1 (width - 1)`, except that one
   additional literal trailing space is permitted for Perl compatibility.
+- No prepared row contains a tab, LF, CR, vertical tab, or form feed.
 
 The proof follows the actual paragraph splitter, whitespace normalizer,
 wrapping loop, and row assembly. The loop carries a decreasing recursion
@@ -250,15 +251,25 @@ the new wrapping path against the pre-refactor implementation on exhaustively
 generated short messages and several longer boundary cases. That comparison
 is empirical compatibility evidence, not a universal equivalence theorem.
 
-The CI axiom audit checks the transitive dependencies of the main correctness
-theorem:
+The statement specifies the six ASCII whitespace characters literally rather
+than relying on the implementation classifier. CI checks the proof against a
+[frozen challenge](Verification/Challenge.lean) that imports only bundled Lean
+modules, checks transitive axioms, and replays the proof with the independent
+kernels distributed with Lean. Run each comparator command from a separate
+clean checkout with bubblewrap enabled:
 
 ```sh
-lake env lean Tests/ProofAudit.lean
+lake comparator
+# In another untouched checkout:
+lake comparator --paranoid
 ```
 
-See [verification notes](docs/verification.md) for the precise formal statement,
-the scope of the proof, and the distinction between verification and testing.
+The challenge intentionally contains a proof hole and is never imported by
+the application or solution. The audit rejects weakened statements, altered
+statement dependencies, and unauthorized axioms. This proves the stated
+conservation and shape contract, not all aspects of word-boundary semantics,
+terminal display, or Perl compatibility. See [verification notes](docs/verification.md)
+for the formal statement, trust assumptions, and reproducibility instructions.
 
 ## Source layout
 
@@ -271,7 +282,9 @@ the scope of the proof, and the distinction between verification and testing.
 | `Cowsay/Templates.lean` | All 47 embedded designs |
 | `Cowsay/CowFile.lean` | Declarative custom-template parser |
 | `Cowsay/Runtime.lean` | Filesystem, stdin, stdout, and exit codes |
-| `Cowsay/Properties.lean` | Kernel-checked layout invariants |
+| `Cowsay/Properties.lean` | Kernel-checked wrapping conservation and row-shape contract |
+| `Verification/Challenge.lean` | Frozen trusted comparator challenge |
+| `comparator.json` | Theorem target and permitted axioms |
 | `Main.lean`, `ThinkMain.lean` | Native executable entry points |
 | `Install.lean` | Installer using Lean filesystem APIs |
 | `Tests/` | Regression, integration, and optional differential tests |
