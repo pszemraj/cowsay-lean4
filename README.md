@@ -229,35 +229,36 @@ an independent reference. It compares complete output across all 47 designs,
 both bubble modes, moods, custom faces, wrapping widths, whitespace cases,
 stdin, and generated messages. The original program is not bundled.
 
-Twelve theorems in [`Cowsay/Properties.lean`](Cowsay/Properties.lean) establish
-properties of the actual production renderer. The central result is the exact
-size of a complete speech or thought bubble, for every list of input lines:
+The formal verification targets the production word-wrapping algorithm, where
+an error can lose text, reorder it, or violate the requested width. The main
+theorem, [`prepareLines_wrapped_correct`](Cowsay/Properties.lean), establishes
+the following for every message and width in wrapped mode:
 
-```lean
-theorem renderBubble_length (mode : BubbleMode) (input : List String) :
-    (renderBubble mode input).length =
-      (max 1 input.length + 2) * (longestLine input + 5)
-```
+- Filtering ASCII whitespace from the prepared rows recovers exactly the
+  original sequence of non-whitespace Unicode scalars, including repetitions.
+- The resulting list of rows is never empty.
+- Every row fits the effective capacity `max 1 (width - 1)`, except that one
+  additional literal trailing space is permitted for Perl compatibility.
 
-For `n` prepared lines (at least one) and maximum content width `w`, the bubble
-contains exactly `(n + 2) * (w + 5)` Unicode scalar values, including all spaces,
-delimiters, horizontal borders and newlines. Empty input is covered. A second
-result proves that the actual `renderMessage` pipeline has this exact size plus
-the cow art's length. Further theorems recover the prepared content from each
-row and the exact original art from the full output at the predicted offset.
+The proof follows the actual paragraph splitter, whitespace normalizer,
+wrapping loop, and row assembly. The loop carries a decreasing recursion
+budget, so there is no fuel-exhaustion fallback that emits an unwrapped
+remainder. Only the last row of a paragraph may use the width exception.
 
-Lean's kernel checks the proofs, which use only bundled Lean libraries. The
-CI axiom audit rejects dependencies outside the three standard axioms:
+The implementation remains entirely Lean. The regression suite also compares
+the new wrapping path against the pre-refactor implementation on exhaustively
+generated short messages and several longer boundary cases. That comparison
+is empirical compatibility evidence, not a universal equivalence theorem.
+
+The CI axiom audit checks the transitive dependencies of the main correctness
+theorem:
 
 ```sh
 lake env lean Tests/ProofAudit.lean
 ```
 
-These guarantees concern rendering and Unicode scalar lengths, not terminal
-cell alignment, input wrapping correctness, I/O, or universal equivalence
-with Perl. Compatibility evidence comes from differential and regression tests.
-See [verification notes](docs/verification.md) for all theorem statements,
-limitations, and reproducibility instructions.
+See [verification notes](docs/verification.md) for the precise formal statement,
+the scope of the proof, and the distinction between verification and testing.
 
 ## Source layout
 
