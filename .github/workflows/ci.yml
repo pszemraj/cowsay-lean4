@@ -34,3 +34,45 @@ jobs:
             echo 'Installer unexpectedly overwrote an existing executable' >&2
             exit 1
           fi
+
+  comparator:
+    name: Comparator (${{ matrix.mode }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [standard, paranoid]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: leanprover/lean-action@v1
+        with:
+          auto-config: false
+          build: false
+          test: false
+          lint: false
+          use-mathlib-cache: false
+          use-github-cache: false
+      - name: Set up sandbox
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bubblewrap
+          if ! bwrap --unshare-user --unshare-net --ro-bind / / --dev /dev --proc /proc true; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+            bwrap --unshare-user --unshare-net --ro-bind / / --dev /dev --proc /proc true
+          fi
+      - name: Check against frozen challenge from a clean source tree
+        env:
+          MODE: ${{ matrix.mode }}
+        run: |
+          work="$(mktemp -d "$RUNNER_TEMP/cowsay-comparator.XXXXXX")"
+          git archive HEAD | tar -x -C "$work"
+          cd "$work"
+          test ! -e .lake
+          if [ "$MODE" = paranoid ]; then
+            lake comparator --paranoid
+          else
+            lake comparator
+          fi

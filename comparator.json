@@ -1,0 +1,13 @@
+{
+  "challenge_module": "Verification.Challenge",
+  "solution_module": "Cowsay.Properties",
+  "theorem_names": [
+    "Cowsay.prepareLines_wrapped_correct"
+  ],
+  "definition_names": [],
+  "permitted_axioms": [
+    "propext",
+    "Quot.sound",
+    "Classical.choice"
+  ]
+}
