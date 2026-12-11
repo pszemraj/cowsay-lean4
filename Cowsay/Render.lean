@@ -15,7 +15,8 @@ def padRight (width : Nat) (line : String) : String :=
 def longestLine (lines : List String) : Nat :=
   lines.foldl (fun maximum line => max maximum line.length) 0
 
-private def borders (mode : BubbleMode) (count index : Nat) : Char × Char :=
+/-- Delimiter pair selected for the given content-row index. -/
+def borders (mode : BubbleMode) (count index : Nat) : Char × Char :=
   match mode with
   | .think => ('(', ')')
   | .say =>
