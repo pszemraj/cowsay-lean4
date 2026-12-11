@@ -1,81 +1,62 @@
 # Verification and reproducibility
 
-This project has three different forms of evidence: compilation of ordinary Lean source and kernel checking of the layout theorems, executable regression tests, and differential tests against the original Perl implementation. They establish different claims.
+The formal target is the text-preparation algorithm that both native executables use. The theorem excludes loss and reordering of meaningful characters across paragraph splitting, whitespace normalization, word wrapping, and row assembly. It also bounds every resulting row. Simple arithmetic and list identities are internal proof lemmas, not separate verification claims.
 
-## Reproduce the build and regression tests
+## Build and test
 
-Run from a clean checkout with Elan installed:
+From a clean checkout with Elan installed:
 
 ```sh
 lean --version
 lake build
 lake test
-```
-
-The test runner exits nonzero on a failed assertion or unexpected I/O exception. The original Linux x86-64 validation of the source distribution reported `9283 checks; 0 failures.` This is a historical result, not a claim that every subsequent commit or platform has passed. The CI workflow runs the normal suite afresh. It requires no external Perl program.
-
-The test suite covers all 256 subsets of mood options in four spellings or orderings, each embedded template, declarative custom-template grammar and rejection of executable input, exact bubble output, Unicode scalar handling, a long-input regression, and real native process behavior, including stdin, file lookup, exit codes and empty `PATH` execution.
-
-## What is proved?
-
-`Cowsay/Properties.lean` imports the actual rendering and runtime definitions, not an independent model. Its twelve public theorems are:
-
-| Theorem | Claim |
-| --- | --- |
-| `repeatChar_length` | Repetition has exactly the requested scalar length. |
-| `padRight_length` | Padding yields the maximum of the requested and existing lengths. |
-| `padRight_length_of_le` | A sufficiently wide target produces exactly that length. |
-| `length_le_longestLine` | The chosen width bounds every member line. |
-| `longestLine_le_iff` | The chosen width is the least common bound. |
-| `renderRow_length` | A fitting row has width + 5 scalars, counting borders, spaces and newline. |
-| `rendered_member_length` | Every member row at the common width has the same scalar length. |
-| `renderRow_recovers_content` | Drop two leading characters, then take the original content length: the input line is recovered exactly, even when the requested width is too small. |
-| `renderBubble_length` | The complete bubble has exactly `(max 1 input.length + 2) * (longestLine input + 5)` scalar values. |
-| `renderBubble_say_think_same_length` | Changing between speech and thought mode does not change total bubble length. |
-| `renderMessage_length` | The exact size of the full pure rendering pipeline is the bubble size computed from prepared lines, plus the art length. |
-| `renderMessage_recovers_art` | Dropping the predicted bubble size from the actual complete output recovers the entire original art verbatim. |
-
-### Exact size of the actual output
-
-Let `n` be the number of prepared content rows (at least one after empty-input normalization) and `w` be the maximum Unicode scalar length of those rows. Each content row has exactly `w + 5` scalars, including its two delimiters, two spaces and final LF. Each horizontal border also has `w + 5` scalars, including its leading and trailing spaces and final LF. The real `renderBubble` function therefore emits exactly `(n + 2) * (w + 5)` scalars. The proof inducts over the production indexed-row traversal and its string-append accumulator; it does not assume this size as an invariant of a separate model. The empty-list case is included, with `n = 1` and `w = 0`.
-
-For example, `renderBubble .say ["moo", "hi"]` has exactly 32 scalar values: four newline-terminated rows of eight scalars. Changing to `.think` leaves the size unchanged. `renderMessage` is precisely the pure function whose output the CLI writes to stdout after input preparation and art lookup; the new theorems quantify over every configuration, message and art string. The art theorem identifies an exact character offset, not merely a suffix existence claim. Row recovery guarantees that the renderer never discards or changes prepared content while padding. It does not assert that wrapping or whitespace normalization preserves the original raw input byte-for-byte.
-
-### Axiom audit
-
-Run the same automated allowlist audit as CI:
-
-```sh
 lake env lean Tests/ProofAudit.lean
 ```
 
-The audit uses Lean's `collectAxioms` to inspect all twelve named theorems and fails on any axiom outside `propext`, `Classical.choice`, and `Quot.sound`. The proof module also sets `warningAsError` to reject incomplete proofs reported as warnings. This is an axiom dependency check in addition to ordinary kernel checking; it is not an independent kernel or compiler verification.
+There are no external Lean dependencies. The normal test runner includes CLI, template, golden-output and native-process tests, as well as differential comparisons against the pre-refactor text-preparation algorithm in `Tests/LegacyWrap.lean`. The latter is a test-only oracle, never imported by the application. The original version's Linux validation reported 9,283 normal checks and 2,511 comparisons against the original Perl implementation; these are historical results, not claims of universal equivalence.
 
-To inspect the transitive axioms of those declarations manually using Lean itself:
+## The main theorem
+
+`Cowsay/Properties.lean` proves the following statement about the production function `prepareLines`, imported from `Cowsay/Wrap.lean`:
+
+```lean
+theorem prepareLines_wrapped_correct (config : Config) (message : String)
+    (h : config.noWrap = false) :
+    let lines := prepareLines config message
+    let capacity := max 1 (config.width - 1)
+    (lines.map (fun line => line.toList.filter (fun c => !Wrap.asciiSpace c))).flatten =
+      message.toList.filter (fun c => !Wrap.asciiSpace c) ∧
+    lines ≠ [] ∧
+    ∀ line ∈ lines, line.length ≤ capacity ∨
+      (line.length = capacity + 1 ∧ line.toList.getLast? = some ' ')
+```
+
+The ASCII whitespace predicate is exactly the implementation's classification of space, horizontal tab, LF, CR, vertical tab, and form feed. It does not classify Unicode whitespace more broadly. The equality is equality of lists of characters, not an equality of lengths, sets, or multisets. It preserves multiplicity and order, ruling out arbitrary loss, insertion, duplication, or permutation of non-whitespace characters.
+
+The capacity follows the original Text::Wrap column convention. A final literal space can be retained at the boundary, so a universal strict width bound would be false. The internal paragraph proof establishes that all preceding rows fit the effective capacity and only the final row may be one character longer, ending with a literal space. For a CLI width of at least two, the ordinary row bound is width minus one, and the exceptional bound is width. Empty or whitespace-only inputs still produce at least one row.
+
+The proof first establishes conservation invariants for the paragraph scanner and whitespace normalizer, including arbitrary reversed accumulators. The wrapping proof inducts on the actual recursion budget. The selected space lies in the bounded lookahead and is proved to be a literal space in the original character list; at every recursive step the discarded portion is accounted for. A separate invariant bounds emitted rows, including the final-space exception. The row assembly preserves conservation while inserting blank paragraph separators and trimming trailing empty rows.
+
+The wrapper's recursion budget is a dependent argument: remaining character count is strictly less than fuel. Lean checks that recursive calls maintain the bound, and a zero-fuel invocation is impossible. No unchecked fuel-exhaustion branch can return an unwrapped remainder.
+
+These guarantees apply to wrapped preparation, including arbitrary natural widths via direct library use. They do not claim correctness of the no-wrap tab expansion path, exact whitespace preservation, terminal display-cell alignment, exact greedy optimality of every break, equivalence to every Perl release, I/O or compiler correctness.
+
+## Axiom audit
+
+CI runs `lake env lean Tests/ProofAudit.lean`. Lean's `collectAxioms` inspects the transitive dependencies of the public theorem, failing on any axiom outside `propext`, `Classical.choice`, and `Quot.sound`. This excludes `sorryAx` and axioms introduced by unchecked native evaluation. To inspect the theorem manually:
 
 ```sh
 lake env lean --stdin <<'LEAN'
 import Cowsay.Properties
-#print axioms Cowsay.repeatChar_length
-#print axioms Cowsay.padRight_length
-#print axioms Cowsay.padRight_length_of_le
-#print axioms Cowsay.length_le_longestLine
-#print axioms Cowsay.longestLine_le_iff
-#print axioms Cowsay.renderRow_length
-#print axioms Cowsay.rendered_member_length
-#print axioms Cowsay.renderRow_recovers_content
-#print axioms Cowsay.renderBubble_length
-#print axioms Cowsay.renderBubble_say_think_same_length
-#print axioms Cowsay.renderMessage_length
-#print axioms Cowsay.renderMessage_recovers_art
+#print axioms Cowsay.prepareLines_wrapped_correct
 LEAN
 ```
 
-The theorems concern scalar lengths, the actual row and complete-bubble renderers, and exact cow-art recovery from the full pure output. They do not prove terminal-cell alignment, delimiter correctness for every index, preservation of raw input by wrapping, absence of I/O failures, compiler correctness, or universal equivalence with the original. The exact delimiter choices are separately tested. The default build checks the theorem module through `Cowsay.lean`.
+This audit and ordinary kernel checking are not independent kernel verification. The exact program and proof use bundled Lean libraries.
 
-## Differential comparison
+## Differential comparison against Perl
 
-The reference is [Tony Monroe's original cowsay](https://github.com/tnalpgge/rank-amateur-cowsay). The original validation used Perl 5.40.1 and Text::Wrap 2024.001, and reported 2,511 comparisons with zero differences. To run the comparison against an external reference checkout:
+The reference is [Tony Monroe's original cowsay](https://github.com/tnalpgge/rank-amateur-cowsay). The original validation used Perl 5.40.1 and Text::Wrap 2024.001. To compare complete stdout and successful exit status against an external checkout:
 
 ```sh
 perl -MText::Wrap -e 'print "$^V / $Text::Wrap::VERSION\n"'
@@ -83,6 +64,4 @@ git clone https://github.com/tnalpgge/rank-amateur-cowsay /tmp/original-cowsay
 lake exe cowsayCompare /tmp/original-cowsay/cowsay
 ```
 
-The Lean comparison driver invokes the original script with Perl and compares the complete stdout and successful exit status with the native Lean executables. It uses an isolated cow search path for the Lean program, covers both bubble modes, every bundled design, multiple face settings, widths, whitespace cases, stdin and deterministic generated messages. This suite is optional because the reference and its Perl wrapping version are external dependencies. The upstream reference is not pinned in the command above; record the actual checkout and Perl/Text::Wrap versions for future comparison runs. The finite suite does not establish equivalence on all possible inputs.
-
-Documented intentional differences (including unsupported executable Perl cowfiles, error handling, empty input, listing and Unicode width) are in the [README](../README.md).
+The Lean comparison driver invokes Perl only for the independent reference. This suite covers both bubble modes, the bundled catalog, face settings, widths, whitespace, stdin, and generated messages. Record the reference revision and Perl/Text::Wrap versions for reproducibility. The finite test suite cannot establish universal equivalence with Perl. The [README](../README.md) describes deliberate differences and Unicode limitations.
