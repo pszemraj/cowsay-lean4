@@ -1,11 +1,14 @@
 import Cowsay.Wrap
+import Cowsay.MessageRefinement
 import Init.Data.List.Sublist
 import Init.Data.String.Length
 import Lean.Elab.Tactic.Omega
 
 /-!
-Correctness of the real wrapped-input pipeline. Elementary list identities
-are private proof infrastructure, not advertised verification targets.
+Supporting character-conservation and row-shape invariants for wrapped input.
+The exact semantic contracts are proved in the imported PreparationRefinement,
+RenderRefinement and MessageRefinement modules. These weaker invariants alone
+do not specify word boundaries or greedy breaks.
 -/
 set_option warningAsError true
 set_option linter.unusedSimpArgs false

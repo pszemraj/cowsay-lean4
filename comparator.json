@@ -2,6 +2,9 @@
   "challenge_module": "Verification.Challenge",
   "solution_module": "Cowsay.Properties",
   "theorem_names": [
+    "Cowsay.prepareLines_spec_iff",
+    "Cowsay.renderBubble_refines",
+    "Cowsay.renderMessage_spec_iff",
     "Cowsay.prepareLines_wrapped_correct"
   ],
   "definition_names": [],

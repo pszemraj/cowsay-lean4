@@ -3,6 +3,7 @@ import Cowsay.Properties
 import Tests.CLI
 import Tests.Templates
 import Tests.WrapCompatibility
+import Tests.Semantics
 
 namespace Cowsay.Tests
 

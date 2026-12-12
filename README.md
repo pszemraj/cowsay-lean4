@@ -229,34 +229,41 @@ an independent reference. It compares complete output across all 47 designs,
 both bubble modes, moods, custom faces, wrapping widths, whitespace cases,
 stdin, and generated messages. The original program is not bundled.
 
-The formal verification targets the production word-wrapping algorithm, where
-an error can lose text, reorder it, or violate the requested width. The main
-theorem, [`prepareLines_wrapped_correct`](Cowsay/Properties.lean), establishes
-the following for every message and width in wrapped mode:
+The formal contracts characterize the exact output of text preparation and
+bubble rendering, then compose those results for the complete pure
+`renderMessage` function. They apply to every message, supplied art string and
+configuration. The preparation theorem covers wrapped and literal modes:
 
-- Filtering ASCII whitespace from the prepared rows recovers exactly the
-  original sequence of non-whitespace Unicode scalars, including repetitions.
-- The resulting list of rows is never empty.
-- Every row fits the effective capacity `max 1 (width - 1)`, except that one
-  additional literal trailing space is permitted for Perl compatibility.
-- No prepared row contains a tab, LF, CR, vertical tab, or form feed.
+```lean
+Spec.Prepared config.noWrap config.width message rows ↔
+  prepareLines config message = rows
+```
 
-The proof follows the actual paragraph splitter, whitespace normalizer,
-wrapping loop, and row assembly. The loop carries a decreasing recursion
-budget, so there is no fuel-exhaustion fallback that emits an unwrapped
-remainder. Only the last row of a paragraph may use the width exception.
+The specification is separate from production code. It requires exact
+paragraph boundaries, maximal whitespace-run collapse, the rightmost legal
+word break, exact long-word chunks, final-space behavior, empty-row placement
+and tab expansion. Its determinism is proved without importing production.
+The production refinement supplies a valid result for every input, making the
+specified output both attainable and unique. Bubble refinement fixes every
+delimiter, padding space, border and newline; the full-message theorem also
+appends the supplied art exactly.
 
-The implementation remains entirely Lean. The regression suite also compares
-the new wrapping path against the pre-refactor implementation on exhaustively
-generated short messages and several longer boundary cases. That comparison
-is empirical compatibility evidence, not a universal equivalence theorem.
+For example, the contract rejects `hello world` becoming `helloworld`. At
+effective capacity five, it requires `abc de fg` to produce `["abc", "de fg"]`,
+rather than breaking early or splitting inside
+`de`. The earlier conservation and row-shape theorem is retained as a
+supporting invariant, but those bounds alone could not exclude these errors.
 
-The statement specifies the six ASCII whitespace characters literally rather
-than relying on the implementation classifier. CI checks the proof against a
-[frozen challenge](Verification/Challenge.lean) that imports only bundled Lean
-modules, checks transitive axioms, and replays the proof with the independent
-kernels distributed with Lean. Run each comparator command from a separate
-clean checkout with bubblewrap enabled:
+[`Tests/Semantics.lean`](Tests/Semantics.lean) imports only the specification
+and kernel-checks explicit examples and rejected alternatives. The regression
+suite separately compares production against the pre-refactor wrapper on
+exhaustively generated short messages and longer boundary cases. The runtime
+implementation and all new proof/specification modules remain Lean.
+
+CI checks the exact contracts against a [frozen challenge](Verification/Challenge.lean)
+containing reviewed production and specification definitions, audits transitive
+axioms, and replays the proof with the kernels distributed with Lean. Each
+comparator command requires a separate clean source tree with bubblewrap enabled:
 
 ```sh
 lake comparator
@@ -264,12 +271,13 @@ lake comparator
 lake comparator --paranoid
 ```
 
-The challenge intentionally contains a proof hole and is never imported by
-the application or solution. The audit rejects weakened statements, altered
-statement dependencies, and unauthorized axioms. This proves the stated
-conservation and shape contract, not all aspects of word-boundary semantics,
-terminal display, or Perl compatibility. See [verification notes](docs/verification.md)
-for the formal statement, trust assumptions, and reproducibility instructions.
+The challenge intentionally contains proof placeholders and is never imported
+by the application or solution. The audit rejects weakened statements, altered
+transitive definitions and unauthorized axioms. The theorems cover pure rendering
+of supplied text and art; CLI parsing, cowfile processing, I/O and the native
+compiler remain outside them. Universal equivalence with Perl and terminal-cell
+layout are also not proved. See [verification notes](docs/verification.md) for
+the exact contracts, proof structure, trust assumptions and reproduction steps.
 
 ## Source layout
 
@@ -282,8 +290,10 @@ for the formal statement, trust assumptions, and reproducibility instructions.
 | `Cowsay/Templates.lean` | All 47 embedded designs |
 | `Cowsay/CowFile.lean` | Declarative custom-template parser |
 | `Cowsay/Runtime.lean` | Filesystem, stdin, stdout, and exit codes |
-| `Cowsay/Properties.lean` | Kernel-checked wrapping conservation and row-shape contract |
-| `Verification/Challenge.lean` | Frozen trusted comparator challenge |
+| `Cowsay/*Spec.lean` | Independent exact text-preparation and rendering rules |
+| `Cowsay/*Refinement.lean` | Proofs connecting production algorithms to those rules |
+| `Cowsay/Properties.lean` | Public verification entry point and supporting conservation/shape contract |
+| `Verification/Challenge.lean`, `Verification/Specification.lean` | Frozen production definitions, specification and theorem targets for comparator |
 | `comparator.json` | Theorem target and permitted axioms |
 | `Main.lean`, `ThinkMain.lean` | Native executable entry points |
 | `Install.lean` | Installer using Lean filesystem APIs |
@@ -293,7 +303,8 @@ for the formal statement, trust assumptions, and reproducibility instructions.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for the development workflow and
 compatibility policy. [GitHub Actions](https://github.com/pszemraj/cowsay-lean4/actions)
-runs the build and Lean regression suite on pushes and pull requests.
+runs the full checks on `main` pushes and review-ready pull requests. Draft PRs
+and development-branch pushes keep iterative work from triggering redundant runs.
 
 ## License
 
