@@ -261,7 +261,7 @@ exhaustively generated short messages and longer boundary cases. The runtime
 implementation and all new proof/specification modules remain Lean.
 
 CI checks the exact contracts against a [frozen challenge](Verification/Challenge.lean)
-containing reviewed production and specification definitions, audits transitive
+backed by separate frozen production and specification modules, audits transitive
 axioms, and replays the proof with the kernels distributed with Lean. Each
 comparator command requires a separate clean source tree with bubblewrap enabled:
 
@@ -293,7 +293,7 @@ the exact contracts, proof structure, trust assumptions and reproduction steps.
 | `Cowsay/*Spec.lean` | Independent exact text-preparation and rendering rules |
 | `Cowsay/*Refinement.lean` | Proofs connecting production algorithms to those rules |
 | `Cowsay/Properties.lean` | Public verification entry point and supporting conservation/shape contract |
-| `Verification/Challenge.lean`, `Verification/Specification.lean` | Frozen production definitions, specification and theorem targets for comparator |
+| `Verification/` | Frozen production/specification modules and comparator targets, preserving the candidate module boundaries |
 | `comparator.json` | Theorem target and permitted axioms |
 | `Main.lean`, `ThinkMain.lean` | Native executable entry points |
 | `Install.lean` | Installer using Lean filesystem APIs |

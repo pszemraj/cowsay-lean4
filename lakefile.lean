@@ -11,7 +11,7 @@ lean_lib Tests
 
 -- Not a default target and never imported by the application/solution.
 lean_lib Verification where
-  roots := #[`Verification.Challenge, `Verification.Specification]
+  globs := #[.submodules `Verification]
 
 @[default_target]
 lean_exe cowsay where
