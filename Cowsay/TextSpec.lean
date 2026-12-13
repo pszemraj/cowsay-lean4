@@ -7,6 +7,8 @@ These definitions do not import or invoke the production implementation.
 Normalization consumes a maximal whitespace run in one step. Paragraphs are
 specified from the first delimiter, with no scanner state or reverse accumulator.
 -/
+set_option warningAsError true
+
 namespace Cowsay.Spec
 
 /-- The six ASCII whitespace characters used by the original wrapping mode. -/

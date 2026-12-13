@@ -10,7 +10,8 @@ are Lean code. The application never starts a subprocess.
 -/
 namespace Cowsay
 
-/-- Remove the record separator consumed by Perl's original line-oriented input. -/
+/-- Remove exactly one terminal LF, as in the original line-oriented input.
+Other characters, including a CR before that LF, remain unchanged. -/
 def chompInput (input : String) : String :=
   if input.endsWith "\n" then String.ofList input.toList.dropLast else input
 
@@ -63,7 +64,9 @@ def availableCows : IO (List String) := do
           if !names.contains name then names := name :: names
   pure (names.mergeSort (· ≤ ·))
 
-/-- Render from an already prepared message. This function performs no I/O. -/
+/-- Render from an already prepared message. This function performs no I/O.
+The exact renderer proofs start with these supplied arguments; argument parsing,
+stdin chomp and art selection have separate regression/integration coverage. -/
 def renderMessage (config : Config) (message art : String) : String :=
   renderBubble config.mode (prepareLines config message) ++ art
 

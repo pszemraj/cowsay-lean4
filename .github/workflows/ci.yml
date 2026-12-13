@@ -107,8 +107,9 @@ jobs:
             grep -E "$reason" "$log"
           }
 
-          # Weaken only the exact preparation theorem. The other three target
-          # proofs remain valid: they use prepareLines_refines, not this iff.
+          # Weaken only the exact preparation theorem. The other targets stay
+          # valid: production proofs use prepareLines_refines, not this iff,
+          # and the consequence proofs do not depend on preparation.
           work="$(fresh_tree)"
           awk '
             /^theorem prepareLines_spec_iff / {
@@ -128,18 +129,25 @@ jobs:
           # reveals that the candidate silently changed the contract.
           work="$(fresh_tree)"
           sed -i 's/\b8\b/4/g' "$work/Cowsay/Wrap.lean" \
-            "$work/Cowsay/NoWrapSpec.lean" "$work/Cowsay/NoWrapRefinement.lean"
-          rejects "$work" "Const does not match between challenge and target '(Cowsay[.]expandTabs|Cowsay[.]Spec[.]tabs)([.][^']*)?'"
+            "$work/Cowsay/NoWrapSpec.lean" "$work/Cowsay/NoWrapRefinement.lean" \
+            "$work/Cowsay/NoWrapProperties.lean"
+          rejects "$work" "Const does not match between challenge and target '(Cowsay[.]expandTabs|Cowsay[.]Spec[.](tabs|NextTabStop))([.][^']*)?'"
 
-          # Keep all four exact statements; smuggle in False as an axiom.
+          # Keep every exact statement; smuggle in False as an axiom.
           # Take the statements from the frozen challenge, not the candidate.
           work="$(fresh_tree)"
+          # Import only the frozen predicate definitions under the candidate
+          # module name, so no legitimate consequence proof is retained.
+          sed 's/^import Verification[.]/import Cowsay./' \
+            "$work/Verification/NoWrapProperties.lean" > "$work/Cowsay/NoWrapProperties.lean"
           {
             printf '%s\n' 'import Cowsay.Runtime' 'import Cowsay.MessageSpec' \
+              'import Cowsay.NoWrapProperties' \
               'namespace Cowsay' 'axiom comparatorAttack : False'
             sed -n '/^theorem prepareLines_spec_iff /,$p' "$work/Verification/Challenge.lean" |
               sed 's/^  sorry$/  exact False.elim comparatorAttack/'
           } > "$work/Cowsay/Properties.lean"
-          test "$(grep -c '^theorem ' "$work/Cowsay/Properties.lean")" -eq 4
+          test "$(grep -c '^theorem ' "$work/Cowsay/Properties.lean")" -eq \
+            "$(grep -c '^theorem ' "$work/Verification/Challenge.lean")"
           rejects "$work" "Illegal axiom detected: 'Cowsay.comparatorAttack'"
           echo 'All three adversarial controls rejected for the intended reasons.'

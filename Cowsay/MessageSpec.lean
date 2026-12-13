@@ -4,6 +4,8 @@ import Cowsay.RenderSpec
 /-! Observable text of a message with already-selected, already-expanded art.
 The relation specifies text preparation, bubble layout, and exact art suffix.
 It makes no assertion about how callers read input or select the art. -/
+set_option warningAsError true
+
 namespace Cowsay.Spec
 
 def Message (noWrap think : Bool) (width : Nat) (message art output : String) : Prop :=

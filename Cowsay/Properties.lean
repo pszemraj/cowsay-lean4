@@ -1,5 +1,7 @@
 import Cowsay.Wrap
 import Cowsay.MessageRefinement
+import Cowsay.NoWrapProperties
+import Cowsay.RenderProperties
 import Init.Data.List.Sublist
 import Init.Data.String.Length
 import Lean.Elab.Tactic.Omega

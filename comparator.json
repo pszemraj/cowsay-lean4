@@ -5,7 +5,9 @@
     "Cowsay.prepareLines_spec_iff",
     "Cowsay.renderBubble_refines",
     "Cowsay.renderMessage_spec_iff",
-    "Cowsay.prepareLines_wrapped_correct"
+    "Cowsay.prepareLines_wrapped_correct",
+    "Cowsay.Spec.tabs_correct",
+    "Cowsay.Spec.bubble_layout"
   ],
   "definition_names": [],
   "permitted_axioms": [

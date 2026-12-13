@@ -64,6 +64,18 @@ The difference from the earlier invariant is concrete. At a wide capacity, `hell
 
 Lengths count Unicode scalar values. Terminal cells, combining sequences, grapheme clusters and ANSI escape effects are outside this model.
 
+### Declarative consequences of the executable specifications
+
+The exact list-based models remain the refinement targets. Separate property modules establish consequences that do not repeat the rendering expressions or tab-width formula.
+
+[`Cowsay/NoWrapProperties.lean`](../Cowsay/NoWrapProperties.lean) defines `NextTabStop column stop` by three requirements: `stop` is strictly later than `column`, is divisible by eight, and is no later than any other eligible stop. `TabExpansion` describes a complete character-by-character trace: a non-tab character is copied once; a tab becomes only spaces, ending at that next stop. `tabs_correct` proves that the existing recursive model follows this relation, emits no tabs, and retains every original non-tab character in order, including original spaces. The subsequence consequence permits the inserted spaces; the trace rules additionally fix their positions and exact number. `TabExpansion.deterministic` proves uniqueness from the rules alone. Thus an aligned tab must advance another eight columns, and skipping an eligible stop is forbidden.
+
+[`Cowsay/RenderProperties.lean`](../Cowsay/RenderProperties.lean) proves `bubble_layout`. For either mode and arbitrary input rows, it supplies a row decomposition whose LF-terminated concatenation is exactly the bubble. The decomposition has `max 1 input.length + 2` rows; every row has `greatestWidth input + 4` scalars before its terminating LF. Dropping the two-scalar left margin and taking each source row's original length recovers the entire input row list in order. This establishes contiguous preservation without truncation, including original whitespace.
+
+If every input row is LF-free, the decomposition is also LF-free within its rows. `bubble_newline_count` then proves that the actual LF count is `max 1 input.length + 2`. That premise is necessary for a physical-line claim: direct renderer input `[['\n']]` produces four LFs, despite containing one structural input row. The structural layout and recovery theorem does not need the premise. The regression suite contains this counterexample as well as empty and two-row cases.
+
+These are universal properties, checked alongside the exact contracts, rather than assumptions inferred from the fixtures. They improve the specification's independently stated consequences; selecting the intended cowsay semantics still requires review.
+
 ## How the proofs connect to production
 
 The proof modules refine the existing production functions. Runtime code is not replaced by the specification to make the theorem immediate.
@@ -76,6 +88,8 @@ The proof modules refine the existing production functions. Runtime code is not 
 | `PreparationRefinement.lean` | The refinements compose into exact preparation for both modes and its iff theorem. |
 | `RenderRefinement.lean` | Widths, padding, indexed delimiters and concatenation equal the bubble model. |
 | `MessageRefinement.lean` | Preparation and bubble refinement compose with exact appending of supplied art. |
+| `NoWrapProperties.lean` | Tab expansion obeys nearest-later-divisible-column rules, emits no tabs and retains all other input in order. |
+| `RenderProperties.lean` | Uniform width, structural row count, exact source-row recovery and physical LF count under the necessary hypothesis. |
 | `Properties.lean` | Retains conservation and row-shape guarantees alongside the exact targets. |
 
 `Spec.GreedyRows.deterministic` proves that two derivations for the same paragraph have identical rows. Rightmost-space uniqueness excludes competing separator choices. `ParagraphRows` requires one result per paragraph in order, with no omissions or duplicates. These facts establish determinism of the complete preparation relation.
@@ -97,13 +111,13 @@ lake env lean Tests/ProofAudit.lean
 
 The project pins Lean 4.36.0 and has no external Lean packages. The normal runner includes CLI, template, golden-output and native-process tests. It compares wrapping against the fixed pre-refactor implementation in `Tests/LegacyWrap.lean`, a test-only oracle never imported by the application.
 
-[`Tests/Semantics.lean`](../Tests/Semantics.lean) imports only specification modules. Independent valid greedy derivations are used to prove that particular incorrect outputs cannot satisfy the relation. Rejected cases include lost internal spaces, premature breaks, hard breaks despite an available separator, lost final spaces, incorrect long-word chunks, dropped leading blank rows, missing or extra paragraph blanks and reordered paragraphs. Other kernel-checked examples fix whitespace normalization, paragraph delimiters, tab stops and exact bubble characters. Their expected results do not come from evaluating production.
+[`Tests/Semantics.lean`](../Tests/Semantics.lean) imports only specifications and their consequence proofs, never production or refinement proofs. Independent valid greedy derivations are used to prove that particular incorrect outputs cannot satisfy the relation. Rejected cases include lost internal spaces, premature breaks, hard breaks despite an available separator, lost final spaces, incorrect long-word chunks, dropped leading blank rows, missing or extra paragraph blanks and reordered paragraphs. Composition checks cover both `Prepared` modes, `literalLines` with per-line tab-column reset and trailing blank lines, and complete `Message` output with unchanged art. Wrong mode, altered art and dropped literal rows are rejected. Boundary cases include widths zero and one, a whitespace-only leading paragraph, and an exact two-row speech bubble. Declarative tab-stop fixtures reject no advance, wrong alignment and a skipped nearer stop. The file contains 61 kernel-checked examples, including 23 rejected alternatives. Expected results never come from evaluating production.
 
 These checks make specification choices reviewable; they supplement the universally quantified refinement and determinism proofs. The original source archive's Linux validation reported 9,283 normal checks and 2,511 complete-output comparisons against Perl. Those are historical results. Read current results from the CI run for the revision being reviewed.
 
 ## Axioms and frozen challenge
 
-CI runs `lake env lean Tests/ProofAudit.lean`. Lean's `collectAxioms` examines the transitive dependencies of the exact contracts, retained invariant and specification determinism results. Any axiom outside `propext`, `Classical.choice` and `Quot.sound` fails the audit, including `sorryAx`, custom axioms and unchecked native-evaluation axioms.
+CI runs `lake env lean Tests/ProofAudit.lean`. Lean's `collectAxioms` examines the transitive dependencies of the exact contracts, retained invariant, specification determinism results, tab consequences and bubble layout/count theorems. Any axiom outside `propext`, `Classical.choice` and `Quot.sound` fails the audit, including `sorryAx`, custom axioms and unchecked native-evaluation axioms.
 
 To inspect the exact targets manually:
 
@@ -116,7 +130,7 @@ import Cowsay.Properties
 LEAN
 ```
 
-[`Verification/Challenge.lean`](../Verification/Challenge.lean) imports a frozen reference assembled from separate modules under `Verification/`. Frozen `Types.lean`, `Wrap.lean` and `Render.lean` preserve the production module boundaries. [`Verification/Specification.lean`](../Verification/Specification.lean) is an import-only aggregator for the six frozen specification modules: `TextSpec`, `WrapSpec`, `NoWrapSpec`, `PreparationSpec`, `RenderSpec` and `MessageSpec`. The challenge defines the pure message composition and states the same four proof obligations. All reference declarations retain the candidate declaration names, but no reference file imports candidate production, specification or proof modules. Its dependencies are bundled Lean libraries and other frozen reference modules.
+[`Verification/Challenge.lean`](../Verification/Challenge.lean) imports a frozen reference assembled from separate modules under `Verification/`. Frozen `Types.lean`, `Wrap.lean` and `Render.lean` preserve the production module boundaries. [`Verification/Specification.lean`](../Verification/Specification.lean) is an import-only aggregator for the six frozen specification modules: `TextSpec`, `WrapSpec`, `NoWrapSpec`, `PreparationSpec`, `RenderSpec` and `MessageSpec`. The challenge additionally imports the frozen `NextTabStop` and `TabExpansion` definitions from `Verification/NoWrapProperties.lean`. It defines the pure message composition and states six proof obligations: the previous four exact/supporting contracts plus `tabs_correct` and `bubble_layout`. The new obligations preserve all prior statements and definitions. No extra frozen layout module is needed because `bubble_layout` is expressed entirely with existing public definitions. All reference declarations retain the candidate declaration names, but no reference file imports candidate production, specification or proof modules. Its dependencies are bundled Lean libraries and other frozen reference modules.
 
 The module boundaries and relevant import graph are part of this reference layout. Lean can reuse generated pattern-match helpers within a module. Concatenating the specification into one file changed those helper dependencies even though the written semantic definitions were unchanged; the comparator correctly rejected the resulting identity mismatch. Preserving the original boundaries allows the comparator to compare the generated dependencies as well as the written definitions. It does not relax definition checks, change any contract or add definition holes. The frozen reference is reviewed separately and is not rebuilt from candidate source during checking.
 
@@ -133,9 +147,11 @@ git clone https://github.com/pszemraj/cowsay-lean4.git /tmp/cowsay-paranoid
 
 Do not build in those trees before comparison. CI uses separate fresh source archives. Paranoid mode replays the exported proof with the kernels in the pinned Lean distribution: Lean's default kernel, Lean's paranoid kernel, lean4lean, nanoda, con-leche and con-ron.
 
-The standard job also exercises three negative controls in disposable trees. Each must fail for the intended rejection reason, not an unrelated compilation error. The first replaces only the preparation iff with a valid proof of `True`, keeping the other target proofs intact. The second changes tabs from eight to four columns in both production and the candidate specification, retaining compiling exact proofs; the frozen specification and production snapshots must reject that changed contract. The third proves all four frozen statements using an unauthorized axiom. Exit status and the specific statement, definition or axiom diagnostic are both checked.
+The standard job also exercises three negative controls in disposable trees. Each must fail for the intended rejection reason, not an unrelated compilation error. The first replaces only the preparation iff with a valid proof of `True`, keeping the other target proofs intact. The second changes tabs from eight to four columns in production, the candidate specification and its declarative stop predicate, retaining compiling exact and consequence proofs; the frozen specification and production snapshots must reject that changed contract. The third proves all six frozen statements using an unauthorized axiom. Its disposable candidate imports only the frozen tab-predicate definitions, so the legitimate tab proof cannot remain in place by accident. Exit status and the specific statement, definition or axiom diagnostic are both checked.
 
 Multiple kernels validate proofs against the same statements; they do not decide whether those statements are the right specification. The challenge, specification definitions, build configuration and pinned toolchain remain trusted. The reference snapshot is reviewed project code, not an independently authored third-party specification. For an adversarial review, preserve the reference and checking configuration independently of proposed changes.
+
+[`CODEOWNERS`](../.github/CODEOWNERS) assigns the frozen reference and verification policy, including ownership and workflow files themselves, to the repository owner for explicit review. The existing `main` ruleset requires an approving review and approval of the latest reviewable push. The [contribution protocol](../CONTRIBUTING.md) requires separate scrutiny of specification/configuration changes and forbids automatic snapshot regeneration. Ownership routing is distinct from GitHub's optional owner-specific approval setting and administrator bypass; the file alone does not activate those settings. A green comparison of a coordinated candidate/reference change is not independent specification approval.
 
 ## Boundaries of the result
 

@@ -5,6 +5,8 @@ Character-level bubble specification, independent of the application.
 Widths are computed by a right fold. Speech delimiters are selected by the
 shape of the remaining row list, without row indices or a row-count test.
 -/
+set_option warningAsError true
+
 namespace Cowsay.Spec
 
 /-- Greatest Unicode-scalar count, with zero for an empty input. -/

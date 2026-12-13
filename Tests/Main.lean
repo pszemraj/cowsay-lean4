@@ -46,8 +46,11 @@ def testRendering (check : String → Bool → IO Unit) : IO Unit := do
     (prepareLines { width := 3 } "λ牛🙂é" == ["λ牛", "🙂é"])
   check "Unicode padding uses scalar length" ((padRight 5 "λ牛🙂").length == 5)
   check "padding never truncates" (padRight 2 "abcdef" == "abcdef")
-  check "chomp removes only one final LF" (chompInput "a\n\n" == "a\n")
-  check "chomp keeps other trailing whitespace" (chompInput "a \t" == "a \t")
+  -- chomp removes exactly one terminal LF; CR and other scalars are content.
+  for (input, expected) in [("", ""), ("\n", ""), ("\n\n", "\n"),
+      ("a\n\n", "a\n"), ("a \t", "a \t"), ("a\r\n", "a\r"),
+      ("λ\n", "λ"), ("λ", "λ")] do
+    check s!"chomp boundary {repr input}" (chompInput input == expected)
   for width in [0:80] do
     for size in [0:100] do
       let text := repeatChar 'x' size

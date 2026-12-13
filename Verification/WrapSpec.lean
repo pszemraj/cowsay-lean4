@@ -1,5 +1,4 @@
 import Init.Data.List.Nat.TakeDrop
-import Lean.Elab.Tactic.Omega
 
 /-! Frozen reviewed definitions. Do not import candidate modules or regenerate
 this file during a candidate build. Changes require specification review.

@@ -5,6 +5,8 @@ Specification of literal input lines. A tab advances to the next eight-scalar
 tab stop; every other scalar is preserved. This module imports no production
 definitions and constructs the output from left to right without mutable state.
 -/
+set_option warningAsError true
+
 namespace Cowsay.Spec
 
 /-- Expand tabs starting at a given scalar column. -/

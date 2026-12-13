@@ -248,14 +248,23 @@ specified output both attainable and unique. Bubble refinement fixes every
 delimiter, padding space, border and newline; the full-message theorem also
 appends the supplied art exactly.
 
+Separate consequence proofs also establish uniform bubble width, the structural
+row count, and exact recovery of each source row without truncation. The physical
+LF-count theorem explicitly requires LF-free input rows. Tab expansion obeys a
+declarative nearest-later-multiple-of-eight rule, removes every tab, and preserves
+all other characters in order. These properties are proved generally, alongside
+the exact refinement contracts.
+
 For example, the contract rejects `hello world` becoming `helloworld`. At
 effective capacity five, it requires `abc de fg` to produce `["abc", "de fg"]`,
 rather than breaking early or splitting inside
 `de`. The earlier conservation and row-shape theorem is retained as a
 supporting invariant, but those bounds alone could not exclude these errors.
 
-[`Tests/Semantics.lean`](Tests/Semantics.lean) imports only the specification
-and kernel-checks explicit examples and rejected alternatives. The regression
+[`Tests/Semantics.lean`](Tests/Semantics.lean) imports only specifications and
+their consequence proofs and kernel-checks explicit examples and rejected alternatives.
+It covers both preparation modes, literal line splitting, complete message/art
+composition, narrow widths, paragraph blanks and speech/thought boundaries. The regression
 suite separately compares production against the pre-refactor wrapper on
 exhaustively generated short messages and longer boundary cases. The runtime
 implementation and all new proof/specification modules remain Lean.
