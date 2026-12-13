@@ -2,7 +2,7 @@ import Lake
 open Lake DSL
 
 package cowsay where
-  version := v!"1.0.0"
+  version := v!"0.1.1"
 
 @[default_target]
 lean_lib Cowsay

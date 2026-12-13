@@ -7,7 +7,7 @@ collected before being applied in the original fixed precedence order.
 -/
 namespace Cowsay
 
-def versionText : String := "cowsay-lean 1.0.0 (Lean 4)"
+def versionText : String := "cowsay-lean 0.1.1 (Lean 4)"
 
 def helpText : String :=
   "Usage: cowsay [-bdgpstwy] [-n] [-e eyes] [-T tongue] [-W columns] [-f cow] [message ...]\n" ++
