@@ -22,7 +22,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
       - uses: leanprover/lean-action@v1
         with:
           auto-config: false
@@ -54,7 +54,7 @@ jobs:
       matrix:
         mode: [standard, paranoid]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
       - uses: leanprover/lean-action@v1
