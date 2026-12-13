@@ -2,7 +2,7 @@ import Lake
 open Lake DSL
 
 package cowsay where
-  version := v!"1.0.0"
+  version := v!"0.1.1"
 
 @[default_target]
 lean_lib Cowsay
@@ -11,7 +11,7 @@ lean_lib Tests
 
 -- Not a default target and never imported by the application/solution.
 lean_lib Verification where
-  roots := #[`Verification.Challenge]
+  globs := #[.submodules `Verification]
 
 @[default_target]
 lean_exe cowsay where

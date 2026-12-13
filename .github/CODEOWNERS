@@ -1,0 +1,13 @@
+# Reference and verification-policy changes require specification review.
+# Keep this file covered so the review routing cannot change silently.
+/.github/ @pszemraj
+/Verification/ @pszemraj
+/comparator.json @pszemraj
+/lean-toolchain @pszemraj
+/lakefile.lean @pszemraj
+/lake-manifest.json @pszemraj
+/Tests/ProofAudit.lean @pszemraj
+/Cowsay/*Spec.lean @pszemraj
+/Cowsay/*Properties.lean @pszemraj
+/docs/verification.md @pszemraj
+/CONTRIBUTING.md @pszemraj
