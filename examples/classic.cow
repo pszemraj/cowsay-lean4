@@ -1,4 +1,6 @@
-# A declarative classic cowfile; parsed by Lean, never executed.
+# Minimal declarative classic cowfile example; parsed by Lean, never executed.
+# Run: cowsay -f examples/classic.cow 'Hello'
+# Reference: docs/reference.md#custom-cowfiles (all 47 built-in cows live in Cowsay/Templates.lean).
 $the_cow = <<EOC;
   $thoughts
  ($eyes)
