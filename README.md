@@ -5,10 +5,10 @@
 A **formally verified**, native Lean 4 implementation of Tony Monroe's `cowsay` and `cowthink`—bundling all 47 classic cow designs into standalone binaries and proving its text-preparation and bubble-rendering pipeline against an independent specification across six proof kernels.
 
 ```text
-$ cowsay 'Hello, GitHub.'
- ________________ 
-< Hello, GitHub. >
- ---------------- 
+$ cowsay 'I am formally verified.'
+ _________________________ 
+< I am formally verified. >
+ ------------------------- 
         \   ^__^
          \  (oo)\_______
             (__)\       )\/\
