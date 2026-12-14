@@ -9,9 +9,18 @@ lake exe cowsay --help
 lake exe cowthink -f tux 'testing'
 ```
 
+## Where the cow art lives
+
+There is no top-level `cows/` directory. All **47 classic cow templates** from Tony Monroe's [`tnalpgge/rank-amateur-cowsay`](https://github.com/tnalpgge/rank-amateur-cowsay) are embedded directly as Lean string literals in [`Cowsay/Templates.lean`](Cowsay/Templates.lean) (`builtinArt`), with their original per-template attribution comments intact.
+
+- `small`, `three-eyes`, and `udder` implement their upstream face adjustments in pure Lean (`builtinFace` in [`Cowsay/Templates.lean`](Cowsay/Templates.lean)).
+- [`examples/`](examples/README.md) holds only two minimal custom-cowfile syntax demos (`examples/custom.cow` and `examples/classic.cow`), not the built-in catalog.
+- Embedding those 47 upstream GPL-3.0 templates is why this repository and distributed binaries are licensed under GPL-3.0 ([`LICENSE`](LICENSE), [`NOTICE`](NOTICE)), even though all Lean source code is an original rewrite.
+- See [`docs/reference.md`](docs/reference.md) for CLI, `COWPATH`, custom cowfile, and compatibility details, and [`docs/verification.md`](docs/verification.md) for the formal verification architecture.
+
 Keep authored application code, tests, and installer code in Lean. Shell commands in documentation and CI are orchestration, not part of the application. Prefer pure functions in the rendering, parsing, and template modules; keep filesystem and terminal I/O in `Cowsay/Runtime.lean`. Keep the embedded art's original attribution comments intact.
 
-For a behavior change, add a focused regression case in `Tests/CLI.lean`, `Tests/Templates.lean`, or `Tests/Main.lean`. Golden output tests compare literal whitespace, including the trailing space on horizontal borders; do not normalize these strings. For changes to wrapping, face selection, or built-in templates, also run the optional differential suite described in [verification notes](docs/verification.md). Document intentional differences from the original in the README. Never execute custom cowfiles as code.
+For a behavior change, add a focused regression case in `Tests/CLI.lean`, `Tests/Templates.lean`, or `Tests/Main.lean`. Golden output tests compare literal whitespace, including the trailing space on horizontal borders; do not normalize these strings. For changes to wrapping, face selection, or built-in templates, also run the optional differential suite described in [verification notes](docs/verification.md). Document intentional differences from the original in [`docs/reference.md`](docs/reference.md). Never execute custom cowfiles as code.
 
 Preserve the exact preparation, bubble and complete-message contracts when changing rendering. The `*Spec.lean` modules must remain independent of production imports and helpers. `prepareLines_spec_iff` characterizes both preparation modes; `renderBubble_refines` fixes exact bubble characters; `renderMessage_spec_iff` covers their composition with supplied art. Keep specification determinism independent of the production refinement proofs. The earlier wrapped-input conservation and row-shape theorem remains a supporting invariant and is not a replacement for these exact contracts.
 
